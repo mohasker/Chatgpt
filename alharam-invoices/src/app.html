@@ -391,9 +391,9 @@ const APP_VERSION = "V.0.0.5";
 const PAL = ["#0E9A6C","#1F7FC8","#E07A0F","#7A4FD1","#C2185B","#13958A","#C9A227","#5D6B82","#2E7D32","#8E5B3A"];
 const QCOL = ["#0E9A6C","#1F7FC8","#7A4FD1","#C2185B"];
 const CHEQUE_HTML = {{CHEQUE_HTML}};
-const SERIES = {invoice:"INV", proforma:"PRO", special:"CON", completion:"WCC", warranty:"WRN", cover:"CVL", delivery:"DN", receipt:"RCV"};
+const SERIES = {invoice:"INV", proforma:"PRO", special:"CON", credit:"CRN", completion:"WCC", warranty:"WRN", cover:"CVL", delivery:"DN", receipt:"RCV"};
 const DOC_KINDS = ["completion","warranty","cover","delivery"];
-const SERIES_AR = {INV:"الفواتير", PRO:"الفواتير المبدئية", CON:"الفواتير المجمعة", WCC:"شهادات الإنجاز", WRN:"شهادات الضمان", CVL:"كتب التغطية", DN:"أذونات التسليم", RCV:"سندات القبض"};
+const SERIES_AR = {INV:"الفواتير", PRO:"الفواتير المبدئية", CON:"الفواتير المجمعة", CRN:"الإشعارات الدائنة", WCC:"شهادات الإنجاز", WRN:"شهادات الضمان", CVL:"كتب التغطية", DN:"أذونات التسليم", RCV:"سندات القبض"};
 
 const DEFAULT_SETTINGS = {
   company:{
@@ -402,7 +402,7 @@ const DEFAULT_SETTINGS = {
     web:"www.alharam.qa", email:"Alharam@alharam-qatar.com", phone:"+974 77095000", pobox:"92075", city:"Doha , Qatar"
   },
   bank:{holder:"Al Haram for Maintenance and Agriculture .", name:"THE COMMERCIAL BANK ( P.S.Q.C )", nameAr:"البنك التجاري", account:"4570-352326-001", iban:"QA10 CBQA 0000 0000 4570 3523 2600 1", swift:"CBQAQAQA"},
-  numbering:{prefix:"ALH", start:{INV:1001, PRO:1, CON:1, WCC:1, WRN:1, CVL:1, DN:1, RCV:1}},
+  numbering:{prefix:"ALH", start:{INV:1001, PRO:1, CON:1, CRN:1, WCC:1, WRN:1, CVL:1, DN:1, RCV:1}},
   stampDefault:false,
   users:[],
   auto:{digestOn:false, digestEmail:"", backupOn:true, backupDays:7, teamsChat:"", teamsChatName:"", waAdmin:""},
@@ -431,7 +431,7 @@ const DEFAULT_SETTINGS = {
   }
 };
 
-const KIND = {invoice:"فاتورة", proforma:"فاتورة مبدئية", special:"فاتورة مجمعة / مخصصة"};
+const KIND = {invoice:"فاتورة", proforma:"فاتورة مبدئية", special:"فاتورة مجمعة / مخصصة", credit:"إشعار دائن"};
 const STATUS_AR = {draft:"مسودة", pending:"بانتظار اعتماد الإدارة", issued:"معتمدة", partial:"مدفوعة جزئياً", paid:"مدفوعة", cancelled:"ملغاة", open:"مفتوحة", transferred:"تم التحويل"};
 const METHODS = ["تحويل بنكي","شيك","نقداً","أخرى"];
 const METHODS_EN = {"تحويل بنكي":"Bank Transfer","شيك":"Cheque","نقداً":"Cash","أخرى":"Other"};
@@ -520,17 +520,19 @@ function calc(inv){
   const ded = r2((inv.deductions||[]).reduce((s,d)=> s + dedAmount(d,sub),0));
   const total = r2(sub - ded - discAmt(inv,sub));
   const paid = inv.kind==="special" ? 0 : r2(activePays(inv).reduce((s,p)=>s+(Number(p.amount)||0),0));
-  return {sub,ded,total,paid,balance:r2(total-paid)};
+  const credited = inv.kind==="invoice" ? r2((inv.credits||[]).filter(x=>!x.reversed).reduce((s,x)=>s+(Number(x.amount)||0),0)) : 0;
+  return {sub,ded,total,paid,credited,balance:inv.kind==="credit"?0:r2(total-paid-credited)};
 }
 function statusOf(inv){
   if(inv.status==="cancelled") return "cancelled";
   if(inv.status==="draft") return "draft";
   if(inv.status==="pending") return "pending";
+  if(inv.kind==="credit") return "issued";
   if(inv.kind==="special") return inv.spStatus==="transferred"?"transferred":"open";
   if(inv.kind==="proforma") return inv.convertedTo?"paid":"issued";
   const c=calc(inv);
-  if(c.total>0 && c.paid>=c.total-0.004) return "paid";
-  if(c.paid>0) return "partial";
+  if(c.total>0 && c.paid+c.credited>=c.total-0.004) return "paid";
+  if(c.paid>0||c.credited>0) return "partial";
   return "issued";
 }
 const isLegacy = inv => !!inv.imported;
@@ -544,7 +546,7 @@ function chip(st, inv){
   if(inv && awaitingReview(inv)) s+=` <span class="chip legacy" title="مستوردة من Excel — حالة السداد بانتظار المراجعة">مراجعة</span>`;
   return s;
 }
-const kindTag = inv => inv.kind==="special" ? `<span class="tag">مجمعة</span>` : inv.kind==="proforma" ? `<span class="tag pf">مبدئية</span>` : isLegacy(inv) ? `<span class="tag lg">Excel</span>` : "";
+const kindTag = inv => inv.kind==="credit" ? `<span class="tag" style="background:#FDECEC;color:#B42318">دائن</span>` : inv.kind==="special" ? `<span class="tag">مجمعة</span>` : inv.kind==="proforma" ? `<span class="tag pf">مبدئية</span>` : isLegacy(inv) ? `<span class="tag lg">Excel</span>` : "";
 const custById = id => S.customers.find(c=>c.id===id);
 const invById = id => S.invoices.find(i=>i.id===id);
 const linkedSpecials = id => S.invoices.filter(s=>s.kind==="special" && s.status!=="cancelled" && (s.linked||[]).some(x=>x.id===id));
@@ -742,7 +744,7 @@ function parseHash(){
   if(h==="new-proforma") return {name:"new",arg:"proforma"};
   if(h==="new-special") return {name:"new",arg:"special"};
   let m=h.match(/^rcpt-(.+)-(\d+)$/); if(m) return {name:"rcpt",arg:m[1],k:+m[2]};
-  m=h.match(/^(inv|edit|doc-invoice|doc-completion|doc-warranty|doc-cover|doc-delivery|doc-pack|customer|statement)-(.+)$/);
+  m=h.match(/^(inv|edit|doc-credit|doc-invoice|doc-completion|doc-warranty|doc-cover|doc-delivery|doc-pack|customer|statement)-(.+)$/);
   if(m) return {name:m[1],arg:m[2]};
   return {name:"",arg:""};
 }
@@ -1051,7 +1053,7 @@ function filteredInvoices(special){
   const L=S.list, q=L.q.trim().toLowerCase();
   return S.invoices.filter(i=>{
     if(special && i.kind!=="special") return false;
-    if(!special){ if(L.tab==="invoice"&&i.kind!=="invoice") return false; if(L.tab==="proforma"&&i.kind!=="proforma") return false; if(L.tab==="special"&&i.kind!=="special") return false; }
+    if(!special){ if(L.tab==="invoice"&&i.kind!=="invoice") return false; if(L.tab==="proforma"&&i.kind!=="proforma") return false; if(L.tab==="special"&&i.kind!=="special") return false; if(L.tab==="credit"&&i.kind!=="credit") return false; }
     const st=statusOf(i);
     if(L.status==="legacy"){ if(!awaitingReview(i)) return false; }
     else if(L.status==="open"){ if(!["issued","partial","open"].includes(st)) return false; }
@@ -1073,7 +1075,7 @@ function invTable(list,opt={}){
 }
 function viewInvoices(special){
   const list=filteredInvoices(special), L=S.list;
-  const tabs=[["all","الكل"],["invoice","الفواتير"],["proforma","المبدئية"],["special","المجمعة / المخصصة"]];
+  const tabs=[["all","الكل"],["invoice","الفواتير"],["proforma","المبدئية"],["special","المجمعة / المخصصة"],["credit","الإشعارات الدائنة"]];
   const sts=special?["open","transferred","draft","pending","cancelled"]:["draft","pending","issued","partial","paid","cancelled"];
   return `<div class="top"><div><h1>${special?"الفواتير المجمعة والمخصصة":"الفواتير"}</h1><p>${special?"تسلسل مستقل لتحويلات العملاء عن عدة فواتير — لا تدخل في الحسابات العامة.":"سجل كل الفواتير مع البحث والتصفية والطباعة."}</p></div>
   <div class="actions">${can("edit")?(special?`<a class="btn gold" href="#new-special">${IC.plus}فاتورة مجمعة جديدة</a>`:`<a class="btn" href="#new-proforma">${IC.plus}فاتورة مبدئية</a><a class="btn primary" href="#new">${IC.plus}فاتورة جديدة</a>`):""}
@@ -1207,7 +1209,7 @@ function viewEditor(id, kind){
   <form id="editor-form" class="stack" novalidate>
   <div class="panel"><h2>بيانات ${isSp?"الفاتورة المجمعة":"الفاتورة"} ${locked?`<span class="lock">${IC.lock}مقفلة بعد الاعتماد</span>`:""}</h2>
     <div class="grid ghead">
-      <label class="f">النوع<select class="i" id="e-kind" ${id?"disabled":""}>${Object.entries(KIND).map(([k,l])=>`<option value="${k}" ${e.kind===k?"selected":""}>${l}</option>`).join("")}</select></label>
+      <label class="f">النوع<select class="i" id="e-kind" ${id?"disabled":""}>${Object.entries(KIND).filter(([k])=>k!=="credit").map(([k,l])=>`<option value="${k}" ${e.kind===k?"selected":""}>${l}</option>`).join("")}</select></label>
       <label class="f">الرقم<input class="i ltr" value="${esc(e.no||"يُعطى عند الاعتماد")}" disabled></label>
       <label class="f">التاريخ<input type="date" class="i" id="e-date" value="${esc(e.date)}" ${dis}></label>
       <label class="f wide">العميل<div style="display:flex;gap:6px"><select class="i" id="e-cust" ${dis}>${custOpts}</select>${locked?"":`<button type="button" class="btn sm" id="e-addcust" title="إضافة عميل" aria-label="إضافة عميل">${IC.plus}</button>`}</div></label>
@@ -1433,6 +1435,7 @@ function repeatModal(ids){
 function viewInvoice(id){
   const i=invById(id);
   if(!i) return S.loaded.inv?`<div class="empty"><b>الفاتورة غير موجودة</b><a href="#invoices">العودة للفواتير</a></div>`:`<div class="empty">جارٍ التحميل…</div>`;
+  if(i.kind==="credit") return viewCreditNote(i);
   const c=calc(i), st=statusOf(i), draft=i.status==="draft", pending=i.status==="pending", cancelled=i.status==="cancelled", isSp=i.kind==="special";
   const docs = isSp ? [["invoice","الفاتورة المجمعة","للتحويل البنكي — خارج الحسابات العامة."]]
     : [["invoice", i.kind==="proforma"?"الفاتورة المبدئية":"الفاتورة","مطابقة للنموذج الأصلي مع بيانات البنك."],
@@ -1467,7 +1470,7 @@ function viewInvoice(id){
     ${isSp?`<div class="kpi"><div class="l">الحالة</div><div class="v" style="font-size:18px">${STATUS_AR[st]}</div><div class="s">${i.transferredDate?"بتاريخ "+dmy(i.transferredDate):""}</div></div>
       <div class="kpi"><div class="l">عدد الفواتير</div><div class="v">${(i.linked||[]).length||"—"}</div></div>`
     :`<div class="kpi"><div class="l">المدفوع</div><div class="v">${fmt(c.paid)} <small>ر.ق</small></div><div class="meter"><i style="width:${c.total?Math.min(100,c.paid/c.total*100):0}%"></i></div></div>
-      <div class="kpi"><div class="l">الرصيد</div><div class="v">${fmt(c.balance)} <small>ر.ق</small></div></div>`}
+      <div class="kpi"><div class="l">الرصيد</div><div class="v">${fmt(c.balance)} <small>ر.ق</small></div>${c.credited?`<div class="s">بعد إشعارات دائنة ${fmt(c.credited)}</div>`:""}</div>`}
     <div class="kpi"><div class="l">الحسابات العامة</div><div class="v" style="font-size:17px">${inAccounts(i)?"مدرجة":"غير مدرجة"}</div><div class="s">${i.issuedAt?"اعتُمدت "+new Date(i.issuedAt).toLocaleDateString("en-GB")+" — "+esc(i.issuedBy||""):""}</div></div>
   </div>
   <div class="panel"><h2>المستندات <small>نماذج ثابتة، وإعادة طباعة في أي وقت</small></h2>
@@ -1500,7 +1503,7 @@ function viewInvoice(id){
       <dt>تاريخ الاستحقاق</dt><dd>${dmy(r.due)} ${r.rel?"":r.left>=0?`<span class="hint">(بعد ${r.left} يوماً)</span>`:`<span class="hint" style="color:var(--bad)">(منذ ${-r.left} يوماً)</span>`}</dd>
       ${r.rel?`<dt>التحصيل</dt><dd>${fmt(r.rel.amount)} ر.ق بتاريخ ${dmy(r.rel.releasedAt)} ${r.rel.ref?"— "+esc(r.rel.ref):""} <span class="hint">(${esc(r.rel.by||"")})</span></dd>`:""}</dl>
       <div class="actions" style="margin-top:10px">${!r.rel&&can("pay")?`<button class="btn sm primary" id="ret-collect">تسجيل تحصيل المحتجزات</button>`:""}${r.rel&&isAdmin()?`<button class="btn sm" id="ret-undo">إلغاء تسجيل التحصيل</button>`:""}</div></div>`; })()}
-    ${contractPanel(i)}${qbPanel(i)}
+    ${creditsPanel(i)}${contractPanel(i)}${qbPanel(i)}
     <div class="panel"><h2>سجل العمليات</h2>${(i.history||[]).slice().reverse().map(h=>`<div class="hint">${esc(h.action)} — ${new Date(h.at).toLocaleString("en-GB")} ${h.by?"— "+esc(h.by):""}</div>`).join("")||'<p class="hint">—</p>'}
       <div class="actions" style="margin-top:10px">
       ${(draft||pending)&&can("edit")?`<button class="btn sm danger" id="del-draft">${IC.trash}حذف المسودة</button>`:''}
@@ -1659,6 +1662,7 @@ function docDelivery(i, o){
 }
 function docHtml(kind, i, o){
   o={stamp:!!(i.stamp), lang:"en", style:i.coverStyle||"detailed", ...o};
+  if(kind==="credit") return docCredit(i,o);
   if(kind==="invoice") return docInvoice(i,o);
   if(kind==="completion") return docCompletion(i,o);
   if(kind==="warranty") return docWarranty(i,o);
@@ -1667,8 +1671,8 @@ function docHtml(kind, i, o){
   if(kind==="pack") return [docInvoice(i,o),docCompletion(i,o),docWarranty(i,o),docCover(i,o)].join("");
   return "";
 }
-const DOC_NAMES={invoice:"Invoice",completion:"Completion-Certificate",warranty:"Warranty-Certificate",cover:"Cover-Letter",delivery:"Delivery-Note",pack:"Documents-Pack"};
-const DOC_AR={invoice:"الفاتورة",completion:"شهادة إنجاز الأعمال",warranty:"شهادة الضمان",cover:"كتاب التغطية",delivery:"إذن التسليم",pack:"ملف المستندات الكامل"};
+const DOC_NAMES={credit:"Credit-Note",invoice:"Invoice",completion:"Completion-Certificate",warranty:"Warranty-Certificate",cover:"Cover-Letter",delivery:"Delivery-Note",pack:"Documents-Pack"};
+const DOC_AR={credit:"الإشعار الدائن",invoice:"الفاتورة",completion:"شهادة إنجاز الأعمال",warranty:"شهادة الضمان",cover:"كتاب التغطية",delivery:"إذن التسليم",pack:"ملف المستندات الكامل"};
 function docOpts(i){ return {stamp: S.doc.stamp==null ? !!i.stamp : S.doc.stamp, lang:"en", style: S.doc.styleSet ? S.doc.style : (i.coverStyle||"detailed")}; }
 function docToolbar(i, kind){
   const o=docOpts(i);
@@ -1838,7 +1842,7 @@ function printDirect(html){ const p=$("#print-root"); p.innerHTML=html; setTimeo
 function registerRows(){
   const rows=[];
   for(const i of S.invoices){
-    if(i.no && !isLegacy(i)) rows.push({no:i.no, type:SERIES[i.kind], at:i.issuedAt||i.createdAt||i.date, inv:i, href:`#doc-invoice-${i.id}`, amount:calc(i).total, cancelled:i.status==="cancelled"});
+    if(i.no && !isLegacy(i)) rows.push({no:i.no, type:SERIES[i.kind], at:i.issuedAt||i.createdAt||i.date, inv:i, href:i.kind==="credit"?`#doc-credit-${i.id}`:`#doc-invoice-${i.id}`, amount:calc(i).total, cancelled:i.status==="cancelled"});
     if(isLegacy(i)) rows.push({no:i.no, type:"XLS", at:i.date, inv:i, href:`#doc-invoice-${i.id}`, amount:calc(i).total, cancelled:i.status==="cancelled"});
     for(const k of DOC_KINDS) if(i.docNos?.[k]?.no) rows.push({no:i.docNos[k].no, type:SERIES[k], at:i.docNos[k].at, inv:i, href:`#doc-${k}-${i.id}`, cancelled:i.status==="cancelled"});
     (i.payments||[]).forEach((p,k)=>{ if(p.rcv?.no) rows.push({no:p.rcv.no, type:"RCV", at:p.rcv.at, inv:i, href:`#rcpt-${i.id}-${k}`, amount:p.amount, cancelled:!!p.reversed}); });
@@ -1848,8 +1852,8 @@ function registerRows(){
 function viewRegister(){
   const q=S.reg.q.trim().toLowerCase();
   const rows=registerRows().filter(r=>(!S.reg.type||r.type===S.reg.type)&&(!q||[r.no,r.inv.no,r.inv.customerName,r.inv.site].join(" ").toLowerCase().includes(q)));
-  const types=[["","كل المستندات"],["INV","فواتير"],["PRO","مبدئية"],["CON","مجمعة"],["WCC","شهادات إنجاز"],["WRN","شهادات ضمان"],["CVL","كتب تغطية"],["RCV","سندات قبض"],["XLS","مستوردة من Excel"]];
-  const TL={INV:"فاتورة",PRO:"مبدئية",CON:"مجمعة",WCC:"شهادة إنجاز",WRN:"شهادة ضمان",CVL:"كتاب تغطية",RCV:"سند قبض",XLS:"فاتورة Excel"};
+  const types=[["","كل المستندات"],["INV","فواتير"],["PRO","مبدئية"],["CON","مجمعة"],["CRN","إشعارات دائنة"],["WCC","شهادات إنجاز"],["WRN","شهادات ضمان"],["CVL","كتب تغطية"],["RCV","سندات قبض"],["XLS","مستوردة من Excel"]];
+  const TL={INV:"فاتورة",PRO:"مبدئية",CON:"مجمعة",CRN:"إشعار دائن",WCC:"شهادة إنجاز",WRN:"شهادة ضمان",CVL:"كتاب تغطية",RCV:"سند قبض",XLS:"فاتورة Excel"};
   return `<div class="top"><div><h1>سجل المستندات</h1><p>كل مستند صدر برقم رسمي — للبحث وإعادة الطباعة.</p></div></div>
    <div class="filters"><label class="f">النوع<select class="i" id="rg-t">${types.map(([k,l])=>`<option value="${k}" ${S.reg.type===k?"selected":""}>${l}</option>`).join("")}</select></label>
    <label class="f">بحث<input class="i" id="rg-q" value="${esc(S.reg.q)}" placeholder="رقم المستند، الفاتورة، العميل، المدرسة"></label></div>
@@ -1973,12 +1977,13 @@ function viewStatement(cid){
   const c=custById(cid); if(!c) return S.loaded.cus?`<div class="empty"><b>العميل غير موجود</b></div>`:`<div class="empty">جارٍ التحميل…</div>`;
   const ev=[];
   S.invoices.filter(i=>i.customerId===cid&&inAccounts(i)).forEach(i=>{ ev.push({d:i.date,t:"فاتورة"+(awaitingReview(i)?" (مستوردة — بانتظار المراجعة)":""),no:dispNo(i),dr:calc(i).total,cr:0,id:i.id}); activePays(i).forEach(p=>ev.push({d:p.date,t:"دفعة "+(p.method||""),no:(p.rcv?.no||dispNo(i))+(p.ref?" / "+p.ref:""),dr:0,cr:+p.amount||0,id:i.id})); });
+  S.invoices.filter(x=>x.customerId===cid&&x.kind==="credit"&&x.status==="issued").forEach(x=>ev.push({d:x.date,t:"إشعار دائن — "+(CR_REASON[x.reasonType]?.[0]||""),no:dispNo(x)+" / "+(x.creditFor?.no||""),dr:0,cr:+x.amount||0,id:x.id}));
   ev.sort((a,b)=>a.d.localeCompare(b.d)||(b.dr-a.dr)); let bal=0;
   const rows=ev.map(e=>{bal=r2(bal+e.dr-e.cr); const r=[dmy(e.d),e.t,e.no,e.dr||"",e.cr||"",bal]; r._open=e.id; return r;});
   const sp=S.invoices.filter(i=>i.customerId===cid&&i.kind==="special"&&i.status!=="draft");
   return `<div class="top"><div><h1>كشف حساب: ${esc(c.name)}</h1><p>كل الفواتير المدرجة في الحسابات والدفعات مع الرصيد التراكمي.</p></div>
   <div class="actions"><a class="btn ghost" href="#customers">${IC.back}العملاء</a>${can("customers")?`<a class="btn" href="#customer-${esc(c.id)}">${IC.edit}تعديل العميل</a>`:''}<button class="btn" id="rep-xls">${IC.xls}Excel</button><button class="btn primary" id="rep-pdf">${IC.pdf}PDF</button></div></div>
-  <div class="kpis" style="margin-bottom:16px"><div class="kpi"><div class="l">إجمالي الفواتير</div><div class="v">${fmt(ev.reduce((s,e)=>s+e.dr,0))}</div></div><div class="kpi"><div class="l">إجمالي المدفوع</div><div class="v">${fmt(ev.reduce((s,e)=>s+e.cr,0))}</div></div><div class="kpi lead"><div class="l">الرصيد</div><div class="v">${fmt(bal)} <small>ر.ق</small></div></div><div class="kpi"><div class="l">فواتير مجمعة (خارج الحساب)</div><div class="v">${sp.length}</div></div></div>
+  <div class="kpis" style="margin-bottom:16px"><div class="kpi"><div class="l">إجمالي الفواتير</div><div class="v">${fmt(ev.reduce((s,e)=>s+e.dr,0))}</div></div><div class="kpi"><div class="l">المدفوع والإشعارات الدائنة</div><div class="v">${fmt(ev.reduce((s,e)=>s+e.cr,0))}</div></div><div class="kpi lead"><div class="l">الرصيد</div><div class="v">${fmt(bal)} <small>ر.ق</small></div></div><div class="kpi"><div class="l">فواتير مجمعة (خارج الحساب)</div><div class="v">${sp.length}</div></div></div>
   ${tableHTML({title:"كشف حساب "+c.name,head:["التاريخ","البيان","المرجع","مدين","دائن","الرصيد"],num:{3:1,4:1,5:1},rows,foot:rows.length?["الإجمالي","","",r2(ev.reduce((s,e)=>s+e.dr,0)),r2(ev.reduce((s,e)=>s+e.cr,0)),bal]:null})}`;
 }
 function reportSheetHtml(T, subtitle){
@@ -2599,6 +2604,106 @@ function bindAutomation(){
   const tc=v("au-teamsclr"); if(tc) tc.onclick=async()=>{ await saveAutoSettings({teamsChat:"",teamsChatName:""}); render(); };
 }
 
+/* ---------------- credit notes (reduce what a customer owes on an issued invoice: donation, grant, discount) ----------------
+   A credit note is its own record (kind "credit", series CRN) and is also listed on the invoice it reduces (inv.credits),
+   so the invoice balance, statements and open-balance reports all drop by its amount. Issued by the admin only. */
+const CR_REASON={donation:["تبرع","Donation"],grant:["منحة","Grant"],discount:["خصم تجاري","Commercial Discount"],other:["أخرى","Other"]};
+const crDefaultDesc=(r,no)=>({donation:`Donation granted to the client against Invoice No. ${no}`,grant:`Grant extended to the client against Invoice No. ${no}`,discount:`Commercial discount on Invoice No. ${no}`,other:`Credit against Invoice No. ${no}`})[r];
+const activeCredits = inv => (inv.credits||[]).filter(x=>!x.reversed);
+function creditModal(inv){
+  const c=calc(inv), max=r2(c.balance);
+  if(!(max>0.004)){ toast("لا يوجد رصيد مستحق على هذه الفاتورة"); return; }
+  modal(`<h3>إصدار إشعار دائن (Credit Note) — <span class="code">${esc(dispNo(inv))}</span></h3>
+   <p class="hint">يخفّض المستحق على الفاتورة دون استرداد نقدي. الرصيد الحالي: <b>${fmt(max)}</b> ر.ق من صافي ${fmt(c.total)} ر.ق.</p>
+   <div class="grid g2">
+    <label class="f">السبب<select class="i" id="cr-r">${Object.entries(CR_REASON).map(([k,[a,e]])=>`<option value="${k}">${a} (${e})</option>`).join("")}</select></label>
+    <label class="f">التاريخ<input type="date" class="i" id="cr-d" value="${todayISO()}"></label>
+    <label class="f">المبلغ (ر.ق)<input class="i ltr" id="cr-a" inputmode="decimal" placeholder="${fmt(max)}"></label>
+    <label class="f">أو نسبة من صافي الفاتورة %<input class="i ltr" id="cr-p" inputmode="decimal" placeholder="%"></label></div>
+   <label class="f" style="margin-top:10px">الوصف المطبوع (إنجليزي)<input class="i ltr" id="cr-desc" value="${esc(crDefaultDesc("donation",dispNo(inv)))}"></label>
+   <label class="f" style="margin-top:10px">ملاحظات داخلية (لا تطبع)<textarea class="i" id="cr-n" rows="2"></textarea></label>
+   <label class="chk" style="margin-top:8px"><input type="checkbox" id="cr-st" ${inv.stamp?"checked":""}>الطباعة بالختم والتوقيع افتراضياً</label>
+   <p class="hint" id="cr-sum" style="margin-top:8px"></p>
+   <div class="foot"><button class="btn" data-close>إلغاء</button><button class="btn primary" id="cr-ok">إصدار الإشعار الدائن</button></div>`,(bg,close)=>{
+    const r=$("#cr-r",bg), a=$("#cr-a",bg), p=$("#cr-p",bg), d=$("#cr-desc",bg), sum=$("#cr-sum",bg);
+    let touched=false; d.oninput=()=>{ touched=true; };
+    r.onchange=()=>{ if(!touched) d.value=crDefaultDesc(r.value,dispNo(inv)); };
+    const amt=()=>{ const pv=Number(String(p.value).replace(/,/g,"")); if(p.value.trim()&&pv>0) return r2(c.total*pv/100); return r2(String(a.value).replace(/,/g,"")); };
+    const upd=()=>{ a.disabled=!!p.value.trim(); const v=amt(); sum.innerHTML=v>0?`قيمة الإشعار: <b>${fmt(v)}</b> ر.ق — الرصيد بعده: <b>${fmt(r2(max-v))}</b> ر.ق${v>max+0.004?' <span style="color:var(--bad)">(أكبر من الرصيد)</span>':""}`:""; };
+    a.oninput=upd; p.oninput=upd;
+    $("#cr-ok",bg).onclick=async()=>{ const v=amt();
+      if(!(v>0)){ toast("أدخل مبلغاً أو نسبة"); return; } if(v>max+0.004){ toast("المبلغ أكبر من رصيد الفاتورة"); return; }
+      if(!$("#cr-d",bg).value){ toast("أدخل التاريخ"); return; } if(!d.value.trim()){ toast("أدخل الوصف"); return; }
+      const b=$("#cr-ok",bg); b.disabled=true;
+      try{ const id=await issueCredit(invById(inv.id),{amount:v,reasonType:r.value,date:$("#cr-d",bg).value,desc:d.value.trim(),notes:$("#cr-n",bg).value.trim(),stamp:$("#cr-st",bg).checked});
+        close(); toast("تم إصدار الإشعار الدائن"); go("inv-"+id); }
+      catch(e){ b.disabled=false; toast("تعذر الإصدار: "+(e.message||e.code||e)); } };
+  });
+}
+async function issueCredit(inv, x){
+  const now=new Date().toISOString(), c=calc(inv);
+  const prev=r2(activeCredits(inv).reduce((s,y)=>s+(+y.amount||0),0));
+  const no=await allocate(SERIES.credit), id=uid("crn");
+  const data={kind:"credit",status:"issued",no,date:x.date,customerId:inv.customerId,customerName:inv.customerName,customerNameEn:inv.customerNameEn||"",customerAddress:inv.customerAddress||"",customerPhone:inv.customerPhone||"",customerPobox:inv.customerPobox||"",customerEmail:inv.customerEmail||"",
+    creditFor:{id:inv.id,no:dispNo(inv),date:inv.date,total:c.total,prevCredits:prev,revised:r2(c.total-prev-x.amount)},
+    amount:r2(x.amount),reasonType:x.reasonType,desc:x.desc,notes:x.notes||"",stamp:!!x.stamp,
+    lines:[{desc:x.desc,unit:"",qty:null,price:r2(x.amount)}],deductions:[],discount:0,payments:[],subtotal:r2(x.amount),total:r2(x.amount),paid:0,balance:0,excluded:true,year:+x.date.slice(0,4),
+    snap:snapshot(),issuedAt:now,issuedBy:actor(),createdAt:now,createdBy:actor(),updatedAt:now,updatedBy:actor(),
+    history:[{at:now,by:actor(),action:`إصدار إشعار دائن ${no} (${CR_REASON[x.reasonType][0]}) على ${dispNo(inv)}`}]};
+  await Store.save("invoices",id,data);
+  await patchInvoice(inv.id,{credits:[...(inv.credits||[]),{id,no,date:x.date,amount:r2(x.amount),reason:x.reasonType,at:now,by:actor()}]},`إشعار دائن ${no} بقيمة ${fmt(x.amount)}`);
+  await audit("إصدار إشعار دائن", no, `${fmt(x.amount)} على ${dispNo(inv)} — ${CR_REASON[x.reasonType][0]}`);
+  return id;
+}
+function viewCreditNote(i){
+  const f=i.creditFor||{}, inv=invById(f.id), cancelled=i.status==="cancelled";
+  return `<div class="top"><div><h1 class="code" style="font-size:22px">${esc(dispNo(i))}</h1><p>إشعار دائن (Credit Note) — <bdi>${esc(i.customerName)}</bdi> ${chip(statusOf(i),i)}</p></div>
+   <div class="actions"><a class="btn ghost" href="${inv?"#inv-"+esc(inv.id):"#invoices"}">${IC.back}${inv?"الفاتورة "+esc(f.no):"رجوع"}</a>
+   <a class="btn" href="#doc-credit-${esc(i.id)}">معاينة</a><button class="btn primary" id="cr-print">${IC.print}طباعة</button><button class="btn" id="cr-pdf">${IC.pdf}PDF</button></div></div>
+  <div class="stack">
+  ${cancelled?`<div class="banner bad">ملغى — السبب: ${esc(i.cancelReason||"—")} (${esc(i.cancelledBy||"")})، وأُعيد المبلغ إلى رصيد الفاتورة.</div>`:""}
+  <div class="kpis">
+   <div class="kpi lead"><div class="l">قيمة الإشعار الدائن</div><div class="v">${fmt(i.amount)} <small>ر.ق</small></div><div class="s">${esc(CR_REASON[i.reasonType]?.[0]||"")} — ${dmy(i.date)}</div></div>
+   <div class="kpi"><div class="l">على الفاتورة</div><div class="v code" style="font-size:18px">${inv?`<a href="#inv-${esc(inv.id)}">${esc(f.no)}</a>`:esc(f.no||"—")}</div><div class="s">بتاريخ ${dmy(f.date)} — صافيها ${fmt(f.total)}</div></div>
+   <div class="kpi"><div class="l">رصيد الفاتورة الآن</div><div class="v">${inv?fmt(calc(inv).balance):"—"} <small>ر.ق</small></div></div>
+  </div>
+  <div class="panel"><h2>البيانات</h2><dl class="dl"><dt>الوصف المطبوع</dt><dd class="ltr">${esc(i.desc)}</dd><dt>السبب</dt><dd>${esc(CR_REASON[i.reasonType]?.join(" / ")||"")}</dd><dt>أصدره</dt><dd>${esc(i.issuedBy||"")} — ${i.issuedAt?new Date(i.issuedAt).toLocaleString("en-GB"):""}</dd>${i.notes?`<dt>ملاحظات</dt><dd>${esc(i.notes)}</dd>`:""}</dl></div>
+  <div class="panel"><h2>سجل العمليات</h2>${(i.history||[]).slice().reverse().map(h=>`<div class="hint">${esc(h.action)} — ${new Date(h.at).toLocaleString("en-GB")} ${h.by?"— "+esc(h.by):""}</div>`).join("")}
+   ${!cancelled&&isAdmin()?`<div class="actions" style="margin-top:10px"><button class="btn sm danger" id="cr-cancel">إلغاء الإشعار الدائن</button></div>`:""}</div>
+  </div>`;
+}
+function bindCreditNote(i){
+  const err=e=>toast("تعذر: "+(e.message||e.code||e));
+  const pr=$("#cr-print"); if(pr) pr.onclick=()=>outputDoc("credit",i.id,"print").catch(err);
+  const pd=$("#cr-pdf"); if(pd) pd.onclick=()=>outputDoc("credit",i.id,"pdf").catch(err);
+  const cc=$("#cr-cancel"); if(cc) cc.onclick=()=>confirmBox(`إلغاء الإشعار الدائن ${dispNo(i)}؟ يعود المبلغ ${fmt(i.amount)} إلى رصيد الفاتورة، ويبقى الرقم محفوظاً مع ختم CANCELLED.`,"إلغاء نهائي",async reason=>{
+    const now=new Date().toISOString();
+    await patchInvoice(i.id,{status:"cancelled",cancelReason:reason,cancelledAt:now,cancelledBy:actor()},"إلغاء — "+reason);
+    const inv=invById(i.creditFor?.id); if(inv) await patchInvoice(inv.id,{credits:(inv.credits||[]).map(x=>x.id===i.id?{...x,reversed:{at:now,by:actor(),reason}}:x)},`إلغاء الإشعار الدائن ${dispNo(i)}`);
+    await audit("إلغاء إشعار دائن", dispNo(i), reason); toast("تم الإلغاء"); },true,true);
+}
+function creditsPanel(i){
+  if(i.kind!=="invoice"||["draft","pending"].includes(i.status)) return "";
+  const L=(i.credits||[]), canIssue=isAdmin()&&i.status!=="cancelled"&&calc(i).balance>0.004;
+  if(!L.length&&!canIssue) return "";
+  return `<div class="panel"><h2>الإشعارات الدائنة (Credit Notes) ${canIssue?`<button class="btn sm primary" id="cr-new">${IC.plus}إشعار دائن</button>`:""}</h2>
+   ${L.length?`<div class="tw"><table class="t"><thead><tr><th>الرقم</th><th>التاريخ</th><th>السبب</th><th class="n">المبلغ</th><th></th></tr></thead><tbody>${L.map(x=>`<tr class="click" data-open="${esc(x.id)}" style="${x.reversed?"opacity:.55":""}"><td class="code">${esc(x.no)}</td><td class="num">${dmy(x.date)}</td><td>${esc(CR_REASON[x.reason]?.[0]||"")}</td><td class="n">${fmt(x.amount)}</td><td>${x.reversed?'<span class="tag lg">ملغى</span>':""}</td></tr>`).join("")}</tbody></table></div>`:'<p class="hint">لتخفيض المستحق على العميل بسبب تبرع أو منحة أو خصم، دون استرداد نقدي.</p>'}</div>`;
+}
+function docCredit(i, o){
+  const f=i.creditFor||{}, {company:co}=coFor(i), reason=CR_REASON[i.reasonType]?.[1]||"";
+  return `<div class="sheet">${letterhead(i)}${watermark(i)}
+   <div class="dateno"><span><b>Date :-</b> &nbsp; ${esc(dayDate(i.date))}</span><span><b>No. :-</b> <span class="red">${esc(dispNo(i))}</span></span></div>
+   <div class="titlerow"><div class="titlebar"><i></i><b>CREDIT NOTE</b><i></i></div><div class="side">${esc(co.shortEn)} .</div></div>
+   ${billTo(i)}
+   <div class="purpose"><b>Against Invoice No. :-</b> ${esc(f.no||"")} &nbsp; <b>Dated :-</b> ${esc(dmy(f.date))} &nbsp; <b>Invoice Amount :-</b> QAR ${fmt(f.total)}</div>
+   <table class="items"><thead><tr><th style="width:40px">Ser.</th><th>Description</th><th style="width:150px">Reason</th><th style="width:120px">Amount (QAR)</th></tr></thead>
+    <tbody><tr><td class="c">1</td><td>${esc(i.desc)}</td><td class="c">${esc(reason)}</td><td class="r">${fmt(i.amount)}</td></tr>${'<tr class="pad"><td></td><td></td><td></td><td></td></tr>'.repeat(5)}</tbody></table>
+   <div class="sumrow"><div class="w">${esc(amountEn(i.amount))}</div>
+     <table class="tot"><tr><td>Invoice Amount</td><td>${fmt(f.total)}</td></tr>${f.prevCredits?`<tr><td>Less: Previous Credit Notes</td><td>(${fmt(f.prevCredits)})</td></tr>`:""}<tr><td>Less: This Credit Note</td><td>(${fmt(i.amount)})</td></tr><tr class="net"><td>Revised Invoice Amount</td><td>${fmt(f.revised)}</td></tr></table></div>
+   <div class="note-box">This credit note reduces the amount due on Invoice No. ${esc(f.no||"")} by QAR ${fmt(i.amount)} (${esc(reason)}). No cash refund is payable.</div>
+   ${signBlock(i, o.stamp)}${footer(i)}</div>`;
+}
+
 /* ---------------- events ---------------- */
 function bind(){
   const r=S.route.name;
@@ -2702,6 +2807,8 @@ function bindEditor(){
 }
 function bindInvoice(){
   const i=invById(S.route.arg); if(!i) return;
+  if(i.kind==="credit"){ bindCreditNote(i); return; }
+  const crn=$("#cr-new"); if(crn) crn.onclick=()=>creditModal(invById(i.id));
   const err=e=>toast("تعذر: "+(e.message||e.code||e));
   $$("[data-pdf]").forEach(b=>b.onclick=()=>outputDoc(b.dataset.pdf,i.id,"pdf").then(()=>render()).catch(err));
   $$("[data-print]").forEach(b=>b.onclick=()=>outputDoc(b.dataset.print,i.id,"print").then(()=>render()).catch(err));
@@ -2718,6 +2825,7 @@ function bindInvoice(){
   const dd=$("#del-draft"); if(dd) dd.onclick=()=>confirmBox("حذف هذه المسودة نهائياً؟ (لم يُعطَ لها رقم رسمي)","حذف",async()=>{ await Store.remove("invoices",i.id); await audit("حذف مسودة", dispNo(i)); toast("تم حذف المسودة"); go("invoices"); },true);
   const ci=$("#cancel-inv"); if(ci) ci.onclick=()=>{
     if(activePays(i).length){ toast("لا يمكن الإلغاء مع وجود دفعات — اعكس الدفعات أولاً"); return; }
+    if(activeCredits(i).length){ toast("على الفاتورة إشعار دائن — ألغِ الإشعار الدائن أولاً"); return; }
     if(linkedSpecials(i.id).length){ toast("الفاتورة مدرجة في فاتورة مجمعة مفتوحة — ألغِ المجمعة أولاً"); return; }
     confirmBox(`إلغاء ${dispNo(i)}؟ يبقى الرقم محفوظاً مع ختم CANCELLED ولا يُعاد استخدامه.`,"إلغاء نهائي",async reason=>{ await patchInvoice(i.id,{status:"cancelled",cancelReason:reason,cancelledAt:new Date().toISOString(),cancelledBy:actor(),spStatus:i.kind==="special"?"cancelled":(i.spStatus||null)},"إلغاء — "+reason); toast("تم الإلغاء"); },true,true); };
   const dup=$("#dup"); if(dup) dup.onclick=()=>repeatModal([i.id]);
