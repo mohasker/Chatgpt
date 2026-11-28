@@ -3,8 +3,9 @@
 services:
   app:
     build:
-      # private repository: GH_TOKEN is a read-only GitHub token set in the project's environment in hPanel
-      context: https://x-access-token:${GH_TOKEN}@github.com/mohasker/Chatgpt.git#${GIT_REF:-claude/compassionate-ramanujan-njz05y}:alharam-server
+      # public repository: leave GIT_URL unset. Private repository: set in the project environment
+      # GIT_URL=https://x-access-token:<read-only token>@github.com/mohasker/Chatgpt.git#claude/compassionate-ramanujan-njz05y:alharam-server
+      context: ${GIT_URL:-https://github.com/mohasker/Chatgpt.git#claude/compassionate-ramanujan-njz05y:alharam-server}
     image: alharam-invoices:latest
     restart: always
     environment:
