@@ -658,10 +658,14 @@ async function boot(){
       try{ const w=await USER.can("data.write"); S.canWrite = w!==false; }catch(e){}
       try{ S.isPlatformAdmin = await USER.canEdit(); }catch(e){}
     }
-    subscribe();
+    if(window.__SERVER__){
+      try{ const me=await SRV_API("GET","/api/me"); S.session={...me,at:Date.now()}; SRV_SET_ME(me); }catch(e){ S.session=null; }
+      S.isPlatformAdmin = S.session?.role==="admin";
+      if(S.session) subscribe(); else S.loaded={inv:true,cus:true,set:true,users:true};
+    } else subscribe();
   } else if(window.claude && typeof window.claude.use==="function"){ S.mode="nodb"; }  /* inside claude.ai but the database is not reachable (signed out / no access): never show an empty local copy */
   else { S.mode="local"; localLoad(); }
-  S.session = ssGet("alharam-session") || lsGet("alharam-session");
+  if(!window.__SERVER__) S.session = ssGet("alharam-session") || lsGet("alharam-session");
   render();
 }
 function subscribe(){
@@ -700,6 +704,12 @@ async function hashPw(pw, salt){
 const newSalt = () => [...crypto.getRandomValues(new Uint8Array(12))].map(b=>b.toString(16).padStart(2,"0")).join("");
 async function makeUser(u, name, roleName, pw){ const salt=newSalt(); return {u:u.trim().toLowerCase(), name:String(name||"").trim()||u, role:roleName, salt, hash:await hashPw(pw,salt), active:true, createdAt:new Date().toISOString()}; }
 async function login(u, pw, remember){
+  if(window.__SERVER__){
+    try{ const me=await SRV_API("POST","/api/login",{u:String(u).trim().toLowerCase(),p:pw,remember:!!remember});
+      S.session={...me,at:Date.now()}; SRV_SET_ME(me); S.isPlatformAdmin=me.role==="admin";
+      S.loaded={inv:false,cus:false,set:false,users:false}; subscribe(); return ""; }
+    catch(e){ return e.message||"تعذر الدخول"; }
+  }
   const user=allUsers().find(x=>x.u===String(u).trim().toLowerCase() && x.active!==false);
   if(!user) return "اسم المستخدم أو كلمة المرور غير صحيحة";
   const h=await hashPw(pw,user.salt);
@@ -709,7 +719,7 @@ async function login(u, pw, remember){
   audit("تسجيل دخول", user.u);
   return "";
 }
-function logout(){ audit("تسجيل خروج", actor()); S.session=null; ssSet("alharam-session",null); lsSet("alharam-session",null); history.replaceState(null,"",location.pathname+location.search); S.route={name:"",arg:""}; render(); }
+function logout(){ audit("تسجيل خروج", actor()); if(window.__SERVER__){ SRV_API("POST","/api/logout").catch(()=>{}).finally(()=>{ location.replace("/"); }); return; } S.session=null; ssSet("alharam-session",null); lsSet("alharam-session",null); history.replaceState(null,"",location.pathname+location.search); S.route={name:"",arg:""}; render(); }
 function validateSession(){
   if(!S.session) return;
   const user=allUsers().find(x=>x.u===S.session.u && x.active!==false);
@@ -1831,7 +1841,7 @@ async function outputDoc(kind, id, how){
 /* Print: the claude.ai viewer blocks window.print(), so there we build a PDF that opens the print dialog by itself.
    We try to open it in a new tab; if the browser blocks that, it is downloaded and prints when opened. */
 async function printDoc(html, filename){
-  if(S.mode==="local"){ printDirect(html); return; }
+  if(S.mode==="local"||window.__SERVER__){ printDirect(html); return; }
   const blob=await renderPdfBlob(html,3,true); if(!blob) return;
   const ok=await saveFile(filename.replace(/\.pdf$/,"")+"-PRINT.pdf", blob);
   if(ok!==false) toast("افتح الملف المحفوظ — تظهر نافذة الطباعة تلقائياً");
@@ -2091,10 +2101,11 @@ function viewSettings(){
   </form>
   <div class="panel" style="margin-top:16px"><h2>المستخدمون والصلاحيات ${S.canWrite?`<button class="btn sm primary" id="u-add">${IC.plus}مستخدم</button>`:""}</h2>
    <div class="tw"><table class="t"><thead><tr><th>اسم المستخدم</th><th>الاسم الظاهر</th><th>الدور</th><th>الحالة</th><th></th></tr></thead><tbody>${allUsers().map(u=>`<tr><td class="code">${esc(u.u)}</td><td>${esc(u.name)}</td><td>${esc(ROLES[u.role]||u.role)}</td><td>${u.active===false?'<span class="chip cancelled">موقوف</span>':u.mustChange?'<span class="chip pending">كلمة مرور مؤقتة</span>':'<span class="chip paid">نشط</span>'}</td><td>${S.canWrite?`<button class="btn sm" data-uedit="${esc(u.u)}">تعديل</button> ${u.u!==actor()?`<button class="btn sm" data-utog="${esc(u.u)}">${u.active===false?"تفعيل":"إيقاف"}</button>`:""}`:""}</td></tr>`).join("")}</tbody></table></div>
-   <p class="hint" style="margin-top:8px"><b>الإدارة:</b> كل الشاشات، واعتماد الفواتير، والتقارير، والإلغاء، والإعدادات. <b>المحاسب:</b> إعداد الفواتير وإرسالها للاعتماد، والطباعة، والإرسال، والعملاء — بدون لوحة التحكم والإجماليات.<br>الحماية الفعلية للبيانات تتم من مشاركة الصفحة في claude.ai: أعطِ الإدارة صلاحية "محرر" والمحاسب "مساهم".</p></div>
+   <p class="hint" style="margin-top:8px"><b>الإدارة:</b> كل الشاشات، واعتماد الفواتير، والتقارير، والإلغاء، والإعدادات. <b>المحاسب:</b> إعداد الفواتير وإرسالها للاعتماد، والطباعة، والإرسال، والعملاء — بدون لوحة التحكم والإجماليات.${window.__SERVER__?"<br>الدخول باسم المستخدم وكلمة المرور فقط — الصلاحيات يطبقها السيرفر.":'<br>الحماية الفعلية للبيانات تتم من مشاركة الصفحة في claude.ai: أعطِ الإدارة صلاحية "محرر" والمحاسب "مساهم".'}</p></div>
   <div class="panel" style="margin-top:16px"><h2>النسخ الاحتياطي والنقل</h2>
    <p class="hint">صدّر كل البيانات (الفواتير، العملاء، الإعدادات بدون كلمات المرور، العدادات) كملف JSON واحتفظ به.</p>
    <p class="hint">${metaAuto().backupAt?`آخر نسخة: ${esc(metaAuto().backupName||"")} (${esc(metaAuto().backupHow||"")}) — ${new Date(metaAuto().backupAt).toLocaleString("en-GB")}`:"<b>لم تؤخذ نسخة بعد.</b>"} النسخة تشمل الفواتير والعملاء والإعدادات والشيكات وقوالب البنوك.</p>
+   ${window.__SERVER__?`<div class="banner info" style="margin:0 0 10px">السيرفر يأخذ نسخة احتياطية كاملة تلقائياً كل ليلة ويحتفظ بآخر 30 نسخة.</div><div id="srv-bk" class="hint">جارٍ تحميل قائمة النسخ…</div><div class="actions" style="margin:8px 0 12px"><button class="btn" id="srv-bk-now">نسخة على السيرفر الآن</button></div>`:""}
    <div class="actions"><button class="btn primary" id="bk-exp">${IC.pdf}تنزيل نسخة احتياطية كاملة</button>${MCP?`<button class="btn" id="bk-drive">نسخ إلى Google Drive</button>`:""}<button class="btn" id="bk-xls">${IC.xls}تصدير كل البيانات Excel</button>
    ${S.canWrite?`<label class="btn" for="bk-file">استعادة من ملف</label><input type="file" id="bk-file" accept=".json,application/json" hidden>`:''}</div></div>`;
 }
@@ -2400,7 +2411,7 @@ async function noteBackup(how, name, link){
 const backupAge = () => { const a=metaAuto().backupAt; return a?Math.floor((Date.now()-new Date(a))/864e5):null; };
 async function downloadBackup(){ const d=await backupData(); const name=`Alharam-Backup-${todayISO()}.json`; const ok=await saveFile(name, JSON.stringify(d)); if(ok!==false){ await noteBackup("تنزيل",name); await audit("تصدير نسخة احتياطية", name, `${d.counts.invoices} فاتورة، ${d.counts.cheques} شيك`); } }
 function backupBanner(){
-  if(!isAdmin()) return ""; const age=backupAge(); if(age!==null&&age<8) return "";
+  if(!isAdmin()||window.__SERVER__) return ""; const age=backupAge(); if(age!==null&&age<8) return "";
   return `<div class="banner bad" style="margin:0"><span><b>النسخ الاحتياطي:</b> ${age===null?"لم تؤخذ أي نسخة احتياطية بعد.":"آخر نسخة منذ "+age+" يوماً."} احفظ نسخة الآن للحفاظ على البيانات.</span><span class="actions">${MCP?`<button class="btn sm primary" data-bk="drive">نسخ إلى Google Drive</button>`:""}<button class="btn sm" data-bk="dl">تنزيل نسخة</button></span></div>`;
 }
 function bindBackupButtons(){ $$("[data-bk]").forEach(b=>b.onclick=async()=>{ b.disabled=true; try{ if(b.dataset.bk==="drive"){ toast("جارٍ رفع النسخة إلى Google Drive…"); await driveBackup(true); } else await downloadBackup(); render(); }catch(e){ toast("تعذر: "+mcpErr(e)); b.disabled=false; } }); }
@@ -2929,6 +2940,10 @@ function bindSettings(){
     if(u.active!==false && u.role==="admin" && allUsers().filter(x=>x.role==="admin"&&x.active!==false).length<=1){ toast("لا يمكن إيقاف آخر حساب إدارة"); return; }
     u.active = u.active===false; try{ await saveUser(u.u,u); await audit(u.active?"تفعيل مستخدم":"إيقاف مستخدم", u.u); $("#editor-form")?.remove(); render(); }catch(e){ toast("تعذر الحفظ"); } });
   $("#bk-exp").onclick=()=>downloadBackup().catch(e=>toast("تعذر: "+(e.message||e)));
+  if(window.__SERVER__&&isAdmin()){
+    const box=$("#srv-bk"), list=()=>SRV_API("GET","/api/backups").then(j=>{ if(box) box.innerHTML=j.files.length?j.files.slice(0,10).map(f=>`<a class="btn sm" href="/api/backups/${esc(f.name)}" download>${esc(f.name.slice(8,18))}</a>`).join(" "):"لا توجد نسخ بعد."; }).catch(()=>{ if(box) box.textContent="تعذر قراءة قائمة النسخ"; });
+    list(); const bn=$("#srv-bk-now"); if(bn) bn.onclick=async()=>{ bn.disabled=true; try{ await SRV_API("POST","/api/backups/now"); toast("تم أخذ نسخة على السيرفر"); list(); }catch(e){ toast("تعذر: "+e.message); } bn.disabled=false; };
+  }
   const bkd=$("#bk-drive"); if(bkd) bkd.onclick=async()=>{ bkd.disabled=true; toast("جارٍ رفع النسخة إلى Google Drive…"); try{ await driveBackup(true); }catch(e){ toast("تعذر: "+mcpErr(e)); } bkd.disabled=false; };
   $("#bk-xls").onclick=()=>{ if(!window.XLSX) return toast("مكتبة Excel لم تُحمّل");
     const wb=XLSX.utils.book_new(), sf=o=>{ const r={}; for(const k in o) r[k]=xlsSafe(o[k]); return r; };

@@ -1,0 +1,16 @@
+{
+  "name": "نظام فواتير الحرم",
+  "short_name": "فواتير الحرم",
+  "description": "Al Haram for Maintenance and Agriculture — invoicing and documents",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#16213B",
+  "theme_color": "#16213B",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
