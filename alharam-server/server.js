@@ -24,8 +24,12 @@ const SECRET = process.env.SESSION_SECRET || (() => {
   return fs.readFileSync(f, 'utf8').trim();
 })();
 
-/* built-in accounts, used only until users exist in the database (same as the web app) */
-const DEFAULT_USERS = JSON.parse(fs.readFileSync(path.join(__dirname, 'default-users.json'), 'utf8'));
+/* First-start accounts, used only while the database has no users at all.
+   INIT_ADMIN_SALT + INIT_ADMIN_HASH set the admin's own password hash and disables the built-in temporary
+   accounts, whose passwords are not secret. Without it the built-in accounts apply (local testing only). */
+const DEFAULT_USERS = process.env.INIT_ADMIN_HASH
+  ? [{ u: 'admin', name: 'CEO', role: 'admin', active: true, mustChange: false, salt: process.env.INIT_ADMIN_SALT, hash: process.env.INIT_ADMIN_HASH }]
+  : JSON.parse(fs.readFileSync(path.join(__dirname, 'default-users.json'), 'utf8'));
 
 /* ---------------- database ---------------- */
 const db = new DatabaseSync(path.join(DATA, 'alharam.db'));
@@ -55,6 +59,7 @@ function getUser(u) {
   u = String(u || '').trim().toLowerCase();
   const d = readDoc('users', u);
   if (d) return { ...d, u };
+  if (q.col.all('users').length) return null; // once real users exist, first-start accounts no longer apply
   const b = DEFAULT_USERS.find(x => x.u === u);
   return b ? { ...b } : null;
 }
@@ -158,6 +163,7 @@ async function api(req, res, url, s) {
     const b = await json(req); const user = getUser(b.u);
     if (!user || user.active === false || !user.salt || hashPw(b.p || '', user.salt) !== user.hash) { noteFail(ip); return err(res, 401, 'bad_login', 'اسم المستخدم أو كلمة المرور غير صحيحة'); }
     fails.delete(ip); const days = b.remember ? 30 : 0.5;
+    if (!readDoc('users', user.u)) { const keep = { ...user }; delete keep.builtin; writeDoc('users', user.u, keep, user.u); } // persist a first-start account
     cookie(res, makeToken(user.u, user.role, days), b.remember ? days : null, secure);
     writeDoc('audit', 'a' + Date.now().toString(36) + crypto.randomBytes(3).toString('hex'), { at: nowIso(), u: user.u, role: user.role, action: 'تسجيل دخول', ref: user.u, detail: ip }, user.u);
     return send(res, 200, { u: user.u, name: user.name || user.u, role: user.role, mustChange: !!user.mustChange });

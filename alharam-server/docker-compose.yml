@@ -11,6 +11,8 @@ services:
       - TZ=Asia/Qatar
       - GIT_REF=${GIT_REF:-claude/compassionate-ramanujan-njz05y}
       - GH_TOKEN=${GH_TOKEN:-}
+      - INIT_ADMIN_SALT=${INIT_ADMIN_SALT:-}
+      - INIT_ADMIN_HASH=${INIT_ADMIN_HASH:-}
     command:
       - sh
       - -c
