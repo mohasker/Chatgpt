@@ -1651,7 +1651,7 @@ function viewInvoices(special){
   const tabs=[["all","الكل"],["invoice","الفواتير"],["proforma","المبدئية"],["special","المجمعة / المخصصة"],["credit","الإشعارات الدائنة"]];
   const sts=special?["open","transferred","draft","pending","cancelled"]:["draft","pending","issued","partial","paid","cancelled"];
   return `<div class="top"><div><h1>${special?"الفواتير المجمعة والمخصصة":"الفواتير"}</h1><p>${special?"تسلسل مستقل لتحويلات العملاء عن عدة فواتير — لا تدخل في الحسابات العامة.":"سجل كل الفواتير مع البحث والتصفية والطباعة."}</p></div>
-  <div class="actions">${can("edit")?(special?`<a class="btn gold" href="#new-special">${IC.plus}فاتورة مجمعة جديدة</a>`:`<a class="btn" href="#new-proforma">${IC.plus}فاتورة مبدئية</a><a class="btn primary" href="#new">${IC.plus}فاتورة جديدة</a>`):""}
+  <div class="actions">${can("edit")?(special?`<a class="btn gold" href="#new-special">${IC.plus}فاتورة مجمعة جديدة</a>`:`${SAMPLE?`<a class="btn gold" href="#new" data-smart>📄 فاتورة من ملف LPO / بيان</a>`:""}<a class="btn" href="#new-proforma">${IC.plus}فاتورة مبدئية</a><a class="btn primary" href="#new">${IC.plus}فاتورة جديدة</a>`):""}
   ${isAdmin()?`<button class="btn" id="exp-list">${IC.xls}تصدير Excel</button>`:""}</div></div>
   ${special?'':`<div class="tabs" role="tablist">${tabs.map(([k,l])=>`<button role="tab" data-tab="${k}" class="${L.tab===k?"on":""}">${l}</button>`).join("")}</div>`}
   <div class="filters">
@@ -1778,7 +1778,7 @@ function viewEditor(id, kind){
   const custOpts=`<option value="">— اختر العميل —</option>`+S.customers.filter(c=>!c.archived||c.id===e.customerId).map(c=>`<option value="${esc(c.id)}" ${e.customerId===c.id?"selected":""}>${esc(c.name)}</option>`).join("");
   const dl=(idd,f)=>`<datalist id="${idd}">${suggest(f).map(v=>`<option value="${esc(v)}">`).join("")}</datalist>`;
   return `<div class="top"><div><h1>${id?"تعديل "+(isSp?"الفاتورة المجمعة":KIND[e.kind])+" "+esc(dispNo(e)):"إنشاء "+KIND[e.kind]}</h1>${e.returnNote?`<div class="banner">ملاحظة الإدارة عند الإعادة: ${esc(e.returnNote)}</div>`:""}<p>${e.repeatOf&&!id?"نسخة مكررة من "+esc(e.repeatOf)+" — راجع البيانات وعدّل ما تريد. ":""}${locked?"الفاتورة معتمدة: البيانات المالية مقفلة. يمكن تعديل بيانات المشروع والشهادات وخيار الختم فقط.":isSp?"تسلسل خاص لا يدخل في الحسابات العامة.":"تُحفظ كمسودة، ويُعطى الرقم التسلسلي الرسمي عند الاعتماد."}</p></div>
-  <div class="actions">${!locked&&!(isSp&&e.mode==="grouped")&&SAMPLE?`<button type="button" class="btn gold" id="e-ai">✨ إدخال ذكي — صوت / صورة / نص</button>`:""}<a class="btn ghost" href="${id?"#inv-"+esc(id):"#invoices"}">${IC.back}رجوع</a></div></div>
+  <div class="actions">${!locked&&!(isSp&&e.mode==="grouped")&&SAMPLE?`<button type="button" class="btn gold" id="e-ai">✨ إدخال ذكي — ملف LPO / صوت / نص</button>`:""}<a class="btn ghost" href="${id?"#inv-"+esc(id):"#invoices"}">${IC.back}رجوع</a></div></div>
   <form id="editor-form" class="stack" novalidate>
   <div class="panel"><h2>بيانات ${isSp?"الفاتورة المجمعة":"الفاتورة"} ${locked?`<span class="lock">${IC.lock}مقفلة بعد الاعتماد</span>`:""}</h2>
     <div class="grid ghead">
@@ -1828,7 +1828,7 @@ function viewEditor(id, kind){
     <div class="actions">${locked?`<button type="submit" class="btn primary" id="save-btn">حفظ التعديلات</button>`:`<button type="submit" class="btn" id="save-btn">حفظ كمسودة</button>${(!id||["draft","pending"].includes(invById(id)?.status))?(can("issue")?`<button type="button" class="btn primary" id="save-issue">${IC.check}حفظ واعتماد</button>`:can("submit")?`<button type="button" class="btn primary" id="save-submit">${IC.check}حفظ وإرسال للاعتماد</button>`:""):""}`}</div></div>
   </form>`;
 }
-const UNITS=["m2","m3","L.S.","Nos","LM","Set","Month","Day","Hr","Kg","Ton"];
+const UNITS=["m2","m3","L.S.","Nos","NR","LM","Set","Month","Day","Hr","Kg","Ton"];
 const unitOpts = cur => { const c=String(cur||"").trim(); const L=c&&!UNITS.includes(c)?[c,...UNITS]:UNITS; return `<option value="" ${c?"":"selected"}>—</option>`+L.map(u=>`<option value="${esc(u)}" ${u===c?"selected":""}>${esc(u)}</option>`).join(""); };
 function linesRows(locked){
   const dis=locked?"disabled":"";
@@ -2696,9 +2696,10 @@ function aiHistoryBrief(){
   const top=f=>{ const m={}; S.invoices.forEach(i=>{ const v=(i[f]||"").trim(); if(v) m[v]=(m[v]||0)+1; }); return Object.entries(m).sort((a,b)=>b[1]-a[1]).slice(0,25).map(x=>x[0]); };
   return {typeOfWorks:top("typeOfWorks"), sites:top("site"), locations:top("location"), sampleLines:S.invoices.filter(i=>i.kind==="invoice").slice(0,8).flatMap(i=>(i.lines||[]).filter(l=>!l.heading&&l.desc).slice(0,2).map(l=>({desc:l.desc,unit:l.unit||"",qty:l.qty,price:l.price}))).slice(0,12)};
 }
-function smartPrompt(text, hasImages){
+function smartPrompt(text, hasImages, docText){
   return `You are filling an invoice draft for "Al Haram for Maintenance and Agriculture" (Qatar, currency QAR). Today is ${todayISO()}.
-The user dictated or typed the request below (Arabic or English)${hasImages?", and attached image(s) of a work order / quotation / message / previous invoice":""}.
+The user dictated or typed the request below (Arabic or English)${hasImages?", and attached image(s) of a document (LPO / purchase order, statement of works, quotation, work order, message or previous invoice)":""}${docText?", and attached a document whose extracted text is given at the end":""}.
+When a document is attached it is the main source: an LPO / purchase order from the customer -> its PO/LPO number goes in "ref", its items become the lines with the SAME descriptions, units, quantities and unit prices (do not merge or round), and its date, site and work order are used when present; a statement of works / bill of quantities -> one line per item row, section titles as lines with qty and price null; totals in the document are for checking only - add a Arabic warning if your lines do not add up to the document's total. Units: keep the document's unit (e.g. NR, Nos, m2, m3, L.S., LM).
 Extract the invoice. Printed documents are ENGLISH ONLY: write line descriptions, typeOfWorks, site and location in professional English (translate Arabic), in the same style as the sample lines below. Keep numbers, work-order numbers and references exactly as given.
 Pick customerId ONLY from the customer list (match Arabic or English names, abbreviations like "درويش" = Darwish). If no customer matches, leave customerId "" and put the spoken name in customerName.
 Amounts: qty and price as numbers; for a lump-sum line leave qty null and put the amount in price. "احتجاز/محتجزات/retention X%" -> discType "retention" with discPct X. "خصم X%" -> discType "discount", discPct X. A fixed discount amount -> discount. Advance payments or other deductions -> deductions [{label:"Less: ...", pct, amount}].
@@ -2710,7 +2711,12 @@ Customers: ${JSON.stringify(aiCustomersBrief())}
 Known values: ${JSON.stringify(aiHistoryBrief())}
 
 User request:
-${text||"(see image)"}`;
+${text||"(see the attached document)"}${docText?`
+
+Attached document text (${docText.length} characters):
+"""
+${docText}
+"""`:""}`;
 }
 function applySmart(d, replaceLines){
   if(!d || typeof d!=="object") throw new Error("رد غير صالح");
@@ -2740,17 +2746,65 @@ function bindMic(btn, target, partialEl){
   _dictOff.push(DICT.onState(({state,reason})=>{ const on=state==="listening"; btn.classList.toggle("rec",on); if(label) label.textContent=on?"إيقاف التسجيل":"تحدّث"; if(!on&&reason==="not_granted"){ btn.disabled=true; if(label) label.textContent="الميكروفون غير مسموح"; } }));
   btn.onclick=()=>{ if(DICT.active()){ DICT.stop().catch(()=>{}); return; } DICT.start().catch(e=>{ if(e&&e.code==="not_granted"){ btn.disabled=true; if(label) label.textContent="الميكروفون غير مسموح"; } else toast("تعذر تشغيل الميكروفون"); }); };
 }
+/* ---- reading attached files for the smart entry ----
+   PDF: text layer via pdf.js (scanned pages are sent as images instead); Excel/CSV: sheets as CSV text;
+   images: resized JPEG. Nothing is uploaded anywhere except to Claude with the request. */
+const PDFJS_V="3.11.174";
+function loadScriptOnce(src){ return new Promise((res,rej)=>{ if([...document.scripts].some(x=>x.src===src)) return res(); const el=document.createElement("script"); el.src=src; el.onload=res; el.onerror=()=>rej(new Error("تعذر تحميل قارئ PDF")); document.head.appendChild(el); }); }
+async function pdfLib(){
+  if(window.pdfjsLib) return window.pdfjsLib;
+  const base=`https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${PDFJS_V}/`;
+  await loadScriptOnce(base+"pdf.worker.min.js");   /* runs the worker in the page: no cross-origin Worker needed */
+  await loadScriptOnce(base+"pdf.min.js");
+  window.pdfjsLib.GlobalWorkerOptions.workerSrc=base+"pdf.worker.min.js";
+  return window.pdfjsLib;
+}
+const canvasBlob = c => new Promise(r=>c.toBlob(r,"image/jpeg",0.85));
+async function shrinkImage(file, maxSide){
+  try{ const img=await new Promise((res,rej)=>{ const i=new Image(); i.onload=()=>res(i); i.onerror=rej; i.src=URL.createObjectURL(file); });
+    const k=Math.min(1,maxSide/Math.max(img.naturalWidth,img.naturalHeight)); if(k>=1&&file.size<3e6) return file;
+    const c=document.createElement("canvas"); c.width=Math.round(img.naturalWidth*k); c.height=Math.round(img.naturalHeight*k); c.getContext("2d").drawImage(img,0,0,c.width,c.height); return await canvasBlob(c);
+  }catch(e){ return file; }
+}
+async function readAttachments(files, imgLim){
+  const out={text:"", images:[], notes:[]}; const maxImgs=(imgLim&&imgLim.maxCount)||0;
+  const addText=(name,t)=>{ t=String(t||"").replace(/[ \t]+/g," ").replace(/\n{3,}/g,"\n\n").trim(); if(t) out.text+=(out.text?"\n\n":"")+`--- ${name} ---\n`+t; };
+  for(const f of files){
+    const name=f.name||"file", low=name.toLowerCase();
+    if(f.type==="application/pdf"||low.endsWith(".pdf")){
+      const lib=await pdfLib(); const pdf=await lib.getDocument({data:new Uint8Array(await f.arrayBuffer())}).promise;
+      const pages=Math.min(pdf.numPages,20); let txt="";
+      for(let p=1;p<=pages;p++){ const pg=await pdf.getPage(p); const tc=await pg.getTextContent(); let line="",lastY=null;
+        for(const it of tc.items){ const y=Math.round(it.transform[5]); if(lastY!==null&&Math.abs(y-lastY)>2){ txt+=line.trim()+"\n"; line=""; } line+=it.str+(it.hasEOL?"\n":" "); lastY=y; }
+        txt+=line.trim()+"\n\n"; }
+      if(pdf.numPages>20) out.notes.push(`قُرئت أول 20 صفحة فقط من ${name}`);
+      if(txt.replace(/\s/g,"").length>=60) addText(name,txt);
+      else if(maxImgs){ /* scanned PDF: send page pictures */
+        for(let p=1;p<=Math.min(pdf.numPages,maxImgs-out.images.length);p++){ const pg=await pdf.getPage(p); const vp=pg.getViewport({scale:1.6}); const c=document.createElement("canvas"); c.width=vp.width; c.height=vp.height; await pg.render({canvasContext:c.getContext("2d"),viewport:vp}).promise; out.images.push(await canvasBlob(c)); }
+        out.notes.push(`${name}: ملف ممسوح ضوئياً — أُرسلت صور الصفحات`);
+      } else out.notes.push(`${name}: ملف ممسوح ضوئياً ولا يمكن قراءته في هذا العرض`);
+    } else if(/\.(xlsx|xls|csv)$/.test(low)){
+      if(!window.XLSX) throw new Error("مكتبة Excel لم تُحمّل بعد");
+      const wb=XLSX.read(new Uint8Array(await f.arrayBuffer()),{type:"array"});
+      wb.SheetNames.slice(0,4).forEach(sn=>addText(name+" / "+sn, XLSX.utils.sheet_to_csv(wb.Sheets[sn],{blankrows:false})));
+    } else if(/^text\//.test(f.type)||/\.(txt|eml)$/.test(low)){ addText(name, await f.text()); }
+    else if(/^image\//.test(f.type)){ if(out.images.length<maxImgs) out.images.push(await shrinkImage(f,2000)); else out.notes.push(`${name}: تجاوز عدد الصور المسموح`); }
+    else out.notes.push(`${name}: نوع ملف غير مدعوم`);
+  }
+  if(out.text.length>120000){ out.text=out.text.slice(0,120000); out.notes.push("الملف طويل جداً — قُرئ أوله فقط"); }
+  return out;
+}
 function smartEntryModal(){
   if(!SAMPLE){ toast("المساعد الذكي متاح عند فتح النظام داخل claude.ai"); return; }
   readEditor();
   const hasLines=(ED.lines||[]).some(l=>String(l.desc||"").trim()||!blank(l.price));
   modal(`<h3>✨ إدخال ذكي للفاتورة</h3>
-   <p class="hint">تكلّم أو اكتب أو أرفق صورة (أمر عمل، عرض سعر، رسالة، فاتورة سابقة)، فيملأ Claude المسودة. لا يُحفظ شيء حتى تراجع وتضغط حفظ.</p>
+   <p class="hint">أرفق ملف LPO أو بيان أعمال أو عرض سعر (PDF، صورة، Excel)، أو تكلّم أو اكتب، فيملأ Claude المسودة: العميل، رقم الـ LPO، البنود والكميات والأسعار. لا يُحفظ شيء حتى تراجع وتضغط حفظ.</p>
    <label class="f">ماذا تريد في الفاتورة؟<textarea class="i" id="ai-t" rows="5" dir="auto" placeholder="مثال: فاتورة لدرويش، دهانات داخلية مدرسة حسان بن ثابت، أمر عمل 26-3267، 450 متر مربع بسعر 18 ريال، احتجاز 10%"></textarea></label>
    <div class="hint" id="ai-partial" dir="auto" style="min-height:18px;font-style:italic"></div>
    <div class="actions">
      ${DICT?`<button type="button" class="btn" id="ai-mic">${IC.mic}<span>تحدّث</span></button>`:""}
-     <label class="btn" id="ai-imgl" hidden>${IC.img}إرفاق صورة<input type="file" id="ai-img" accept="image/*" multiple hidden></label>
+     <label class="btn" id="ai-imgl">${IC.img}إرفاق ملف (LPO / بيان / PDF / صورة / Excel)<input type="file" id="ai-img" accept=".pdf,application/pdf,image/*,.xlsx,.xls,.csv,.txt" multiple hidden></label>
      <span class="hint" id="ai-files"></span></div>
    <label class="chk" style="margin-top:10px"><input type="checkbox" id="ai-rep" ${hasLines?"":"checked"}>استبدال البنود الحالية بالبنود المستخرجة</label>
    <div class="banner info" id="ai-res" style="margin-top:10px" hidden role="status"></div>
@@ -2759,16 +2813,20 @@ function smartEntryModal(){
     const say=(m,bad)=>{ res.hidden=false; res.className="banner "+(bad?"bad":"info"); res.innerHTML=m; };
     bindMic($("#ai-mic",bg), t, $("#ai-partial",bg));
     const obs=new MutationObserver(()=>{ if(!document.body.contains(bg)){ stopDictation(); if(ctl) ctl.abort(); obs.disconnect(); } }); obs.observe(document.body,{childList:true});
-    SAMPLE.limits().then(l=>{ if(l&&l.images){ $("#ai-imgl",bg).hidden=false; $("#ai-img",bg).accept=(l.images.mediaTypes||[]).join(",")||"image/*"; S._imgLim=l.images; } }).catch(()=>{});
-    $("#ai-img",bg).onchange=e=>{ const lim=S._imgLim||{maxCount:4,maxInputBytes:8e6}; files=[...e.target.files].filter(f=>f.size<=lim.maxInputBytes).slice(0,lim.maxCount); $("#ai-files",bg).textContent=files.length?files.map(f=>f.name).join("، "):"الملف كبير جداً"; };
+    SAMPLE.limits().then(l=>{ S._imgLim=(l&&l.images)||null; }).catch(()=>{ S._imgLim=null; });
+    $("#ai-img",bg).onchange=e=>{ files=[...e.target.files].filter(f=>f.size<=25e6).slice(0,6); $("#ai-files",bg).textContent=files.length?"📎 "+files.map(f=>f.name).join("، "):"الملف أكبر من 25MB"; };
     go.onclick=async()=>{
-      const text=t.value.trim(); if(!text&&!files.length){ say("اكتب أو تحدّث أو أرفق صورة أولاً",true); return; }
+      const text=t.value.trim(); if(!text&&!files.length){ say("اكتب أو تحدّث أو أرفق ملفاً أولاً",true); return; }
       if(DICT&&DICT.active()) await DICT.stop().catch(()=>{});
       go.disabled=true; say("Claude يقرأ الطلب ويجهّز البنود… (قد يستغرق حتى دقيقة)"); ctl=new AbortController();
       try{
-        const d=await SAMPLE.json(smartPrompt(text,files.length>0),{signal:ctl.signal,...(files.length?{images:files}:{})});
-        const warns=applySmart(d,$("#ai-rep",bg).checked);
-        await audit("إدخال ذكي لمسودة", ED._id?dispNo(ED):"جديدة", (files.length?"صورة ":"")+(text?"نص/صوت":""));
+        let att={text:"",images:[],notes:[]};
+        if(files.length){ say("جارٍ قراءة الملف…"); att=await readAttachments(files,S._imgLim); say("Claude يقرأ المستند ويجهّز البنود… (قد يستغرق حتى دقيقة)"); }
+        if(!text&&!att.text&&!att.images.length){ throw new Error(att.notes.join(" — ")||"لم يُقرأ شيء من الملف"); }
+        const d=await SAMPLE.json(smartPrompt(text,att.images.length>0,att.text),{signal:ctl.signal,...(att.images.length?{images:att.images}:{})});
+        const warns=[...att.notes,...applySmart(d,$("#ai-rep",bg).checked)];
+        if(files.length) ED.notes=[ED.notes,"مصدر الإدخال: "+files.map(f=>f.name).join("، ")].filter(Boolean).join("\n");
+        await audit("إدخال ذكي لمسودة", ED._id?dispNo(ED):"جديدة", (files.length?"ملف: "+files.map(f=>f.name).join("، ")+" ":"")+(text?"نص/صوت":""));
         bg.remove(); stopDictation(); render(); updateTotals();
         toast("تمت تعبئة المسودة — راجع البيانات ثم احفظ");
         if(warns.length) setTimeout(()=>modal(`<h3>ملاحظات المساعد</h3><ul style="margin:0;padding-inline-start:18px">${warns.map(w=>`<li>${esc(w)}</li>`).join("")}</ul><div class="foot"><button class="btn primary" data-close>حسناً</button></div>`),200);
@@ -3311,6 +3369,7 @@ function bind(){
 function liveInput(sel, set){ const el=$(sel); if(!el) return; el.oninput=()=>{ set(el.value); const p=el.selectionStart; render(); const n=$(sel); if(n){ n.focus(); try{ n.setSelectionRange(p,p); }catch(e){} } }; }
 function bindList(special){
   $$("[data-tab]").forEach(b=>b.onclick=()=>{S.list.tab=b.dataset.tab; render();});
+  $$("[data-smart]").forEach(a=>a.onclick=()=>{ S.openSmart=true; ED=null; });
   liveInput("#f-q",v=>S.list.q=v);
   [["#f-st","status"],["#f-cu","customer"],["#f-from","from"],["#f-to","to"]].forEach(([s,k])=>{ const el=$(s); el.onchange=()=>{ S.list[k]=el.value; render(); }; });
   const upd=()=>{ const b=$("#bulk"); if(b){ b.hidden=!S.selected.size; $("#bulk-n").textContent=S.selected.size+" محددة:"; } };
@@ -3373,7 +3432,7 @@ function bindEditor(){
     const ids=$$(".lk:checked",lb).map(x=>x.value);
     ED.linked=ids.map(id=>{ const i=invById(id); const keep=(ED.linked||[]).find(x=>x.id===id); return keep||{id,no:dispNo(i),date:i.date,amount:calc(i).balance,desc:[i.typeOfWorks,i.site].filter(Boolean).join(" , ")||(i.lines||[]).find(l=>!l.heading&&l.desc)?.desc||"",workOrder:i.workOrder||"",site:i.site||""}; });
     const s=$("#lk-sum"); if(s) s.textContent=`${ids.length} محددة — الإجمالي ${fmt(ED.linked.reduce((a,x)=>a+(+x.amount||0),0))} ر.ق`; });
-  const eai=$("#e-ai"); if(eai) eai.onclick=()=>smartEntryModal();
+  const eai=$("#e-ai"); if(eai){ eai.onclick=()=>smartEntryModal(); if(S.openSmart){ S.openSmart=false; setTimeout(()=>smartEntryModal(),50); } }
   form.addEventListener("submit",e=>{ e.preventDefault(); saveEditor(false); });
   const si=$("#save-issue"); if(si) si.onclick=()=>saveEditor("issue");
   const ssb=$("#save-submit"); if(ssb) ssb.onclick=()=>saveEditor("submit");
