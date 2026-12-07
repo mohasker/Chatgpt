@@ -365,6 +365,7 @@ table.kv td:first-child{font-weight:700;background:var(--paper-soft);white-space
   body>*:not(#print-root){display:none!important}
   #print-root{display:block}
   #print-root .sheet{box-shadow:none;margin:0;page-break-after:always;break-after:page;height:1123px;overflow:hidden}
+  #print-root .sheet.fit1{height:auto;margin:0 auto}
 }
 #render-root{position:fixed;left:-10000px;top:0;width:794px;pointer-events:none}
 </style>
@@ -404,6 +405,7 @@ const DEFAULT_SETTINGS = {
   bank:{holder:"Al Haram for Maintenance and Agriculture .", name:"THE COMMERCIAL BANK ( P.S.Q.C )", nameAr:"البنك التجاري", account:"4570-352326-001", iban:"QA10 CBQA 0000 0000 4570 3523 2600 1", swift:"CBQAQAQA"},
   numbering:{prefix:"ALH", start:{INV:1001, PRO:1, CON:1, CRN:1, WCC:1, WRN:1, CVL:1, DN:1, RCV:1}},
   stampDefault:false,
+  fitOnePage:true,
   users:[],
   auto:{digestOn:false, digestEmail:"", backupOn:true, backupDays:7, teamsChat:"", teamsChatName:"", waAdmin:""},
   qb:{itemId:"", itemName:"", terms:30},
@@ -760,7 +762,7 @@ function parseHash(){
 }
 const homeRoute = () => isAdmin() ? "dashboard" : "invoices";
 function go(h){ if(location.hash==="#"+h){ S.route=parseHash(); render(); } else location.hash=h; window.scrollTo(0,0); }
-window.addEventListener("hashchange",()=>{ S.route=parseHash(); S.selected.clear(); S.doc.stamp=null; S.doc.styleSet=false; render(); window.scrollTo(0,0); });
+window.addEventListener("hashchange",()=>{ S.route=parseHash(); S.selected.clear(); S.doc.stamp=null; S.doc.styleSet=false; S.doc.fit=null; render(); window.scrollTo(0,0); });
 
 /* ---------------- toast & modal ---------------- */
 let _tt=null;
@@ -1688,6 +1690,7 @@ function docToolbar(i, kind){
   const o=docOpts(i);
   return `<label class="chk btn"><input type="checkbox" id="doc-stamp" ${o.stamp?"checked":""}>بالختم والتوقيع</label>
    ${kind==="cover"||kind==="pack"?`<select class="i" id="doc-style" style="width:auto" aria-label="نموذج كتاب التغطية"><option value="detailed" ${o.style==="detailed"?"selected":""}>كتاب التغطية: مفصل</option><option value="short" ${o.style==="short"?"selected":""}>كتاب التغطية: مختصر</option></select>`:''}
+   <label class="chk btn" title="تصغير المستند تلقائياً إذا زاد عن صفحة A4 ليُطبع في ورقة واحدة"><input type="checkbox" id="doc-fit" ${fitOn()?"checked":""}>صفحة واحدة</label>
    <button class="btn primary" id="doc-print">${IC.print}طباعة</button>
    <button class="btn" id="doc-pdf">${IC.pdf}تصدير PDF</button>`;
 }
@@ -1721,8 +1724,19 @@ async function ensureReceipt(i,k){
   await patchInvoice(i.id,{payments:pays},"إصدار سند قبض "+pays[k].rcv.no, pays[k].rcv.no);
   return invById(i.id);
 }
+const A4_PX=1123;
+const fitOn = () => S.doc.fit==null ? S.settings.fitOnePage!==false : !!S.doc.fit;
+/* Shrink every document sheet that is taller than one A4 page so it prints on one sheet.
+   measureRoot: where the sheets are laid out visibly (to read their natural height); applyRoot: where to set the zoom. */
+function fitSheets(measureRoot, applyRoot){
+  const m=$$(".sheet",measureRoot), a=$$(".sheet",applyRoot||measureRoot);
+  m.forEach((sh,k)=>{ const t=a[k]; if(!t) return; t.style.zoom=""; t.classList.remove("fit1"); });
+  if(!fitOn()) return;
+  m.forEach((sh,k)=>{ const t=a[k]; if(!t) return; const h=sh.scrollHeight; if(h>A4_PX+2){ t.style.zoom=((A4_PX-30)/h).toFixed(4); t.classList.add("fit1"); } /* small margin so rounding never spills to a 2nd page */ });
+}
 function fitPaper(){
   const w=$("#paper-wrap"), s=$("#paper-scale"); if(!w||!s) return;
+  s.style.transform=""; fitSheets(s);
   const k=Math.min(1,(w.clientWidth-32)/794);
   s.style.width="794px"; s.style.transform=`scale(${k})`; s.style.height=""; const h=s.scrollHeight; s.style.height=(h*k)+"px";
 }
@@ -1747,6 +1761,10 @@ async function renderPdfBlob(html, scale, autoPrint){
     for(const sh of $$(".sheet",root)){
       const canvas=await html2canvas(sh,{scale:scale||3,backgroundColor:"#ffffff",useCORS:true,logging:false,windowWidth:794});
       const pageHpx=canvas.width*297/210;
+      if(fitOn() && canvas.height>pageHpx*1.002){
+        const wmm=210*pageHpx/canvas.height; if(!first) pdf.addPage(); first=false;
+        pdf.addImage(canvas.toDataURL("image/jpeg",0.93),"JPEG",(210-wmm)/2,0,wmm,297,undefined,"FAST"); continue;
+      }
       for(let y=0; y<canvas.height-4; y+=pageHpx){
         const h=Math.min(pageHpx, canvas.height-y);
         const part=document.createElement("canvas"); part.width=canvas.width; part.height=h;
@@ -1846,7 +1864,7 @@ async function printDoc(html, filename){
   const ok=await saveFile(filename.replace(/\.pdf$/,"")+"-PRINT.pdf", blob);
   if(ok!==false) toast("افتح الملف المحفوظ — تظهر نافذة الطباعة تلقائياً");
 }
-function printDirect(html){ const p=$("#print-root"); p.innerHTML=html; setTimeout(()=>{ try{ window.print(); }catch(e){} },300); }
+function printDirect(html){ const p=$("#print-root"), r=$("#render-root"); p.innerHTML=html; r.innerHTML=html; fitSheets(r,p); r.innerHTML=""; setTimeout(()=>{ try{ window.print(); }catch(e){} },300); }
 
 /* ---------------- document register ---------------- */
 function registerRows(){
@@ -2090,7 +2108,8 @@ function viewSettings(){
   <div class="panel"><h2>الترقيم التسلسلي <small>رقم البداية يُعدّل فقط قبل أول مستند في السلسلة</small></h2>
    <div class="grid g4">${f("n-pre","البادئة",st.numbering.prefix,1)}${series.map(s=>{ const used=(Number(S.counters[s]?.last)||0)>0||maxUsed(s)>0; return `<label class="f">بداية ${SERIES_AR[s]} (${s})<input class="i ltr" id="n-${s}" value="${esc(st.numbering.start?.[s]??1)}" ${used||ro?"disabled":""}></label>`; }).join("")}</div>
    <p class="hint">مثال الشكل: ${esc(fmtSerial("INV", st.numbering.start?.INV||1001))}</p>
-   <label class="chk" style="margin-top:8px"><input type="checkbox" id="s-stamp" ${st.stampDefault?"checked":""} ${ro?"disabled":""}>الفواتير الجديدة تُطبع بالختم والتوقيع افتراضياً</label></div>
+   <label class="chk" style="margin-top:8px"><input type="checkbox" id="s-stamp" ${st.stampDefault?"checked":""} ${ro?"disabled":""}>الفواتير الجديدة تُطبع بالختم والتوقيع افتراضياً</label>
+   <label class="chk" style="margin-top:8px"><input type="checkbox" id="s-fit" ${st.fitOnePage!==false?"checked":""} ${ro?"disabled":""}>تصغير أي مستند تلقائياً ليُطبع في صفحة واحدة (يمكن تغييره لكل مستند من شاشة المعاينة)</label></div>
   <div class="panel"><h2>نصوص النماذج الثابتة <small>المتغيرات: {company} {client} {typeOfWorks} {ref} {workOrder} {location} {site} {completedDate} {warranty} {no} {date} {total} {words} {wordsAr} {list}</small></h2>
    <div class="grid g2">${f("t-ci","شهادة الإنجاز — الفقرة الأولى",t.completionIntro,1,1)}${f("t-cd","شهادة الإنجاز — تاريخ الإنجاز",t.completionDate,1,1)}${f("t-cl","شهادة الإنجاز — عنوان قائمة الأعمال",t.completionList,1,1)}${f("t-cc","شهادة الإنجاز — التأكيد",t.completionConfirm,1,1)}</div>
    ${Object.entries(t.warranty).map(([k,w])=>`<h3 style="font-size:13.5px;margin:16px 0 8px">نموذج ضمان: ${esc(w.label)}</h3><div class="grid g2">${f("tw-"+k+"-b","النص",w.body,1,1)}${f("tw-"+k+"-e","الاستثناءات (سطر لكل بند)",w.exclusions,1,1)}</div>`).join("")}
@@ -2926,6 +2945,7 @@ function bindInvoice(){
 function bindDocToolbar(onOut){
   fitPaper(); setTimeout(fitPaper,400); try{ document.fonts.ready.then(fitPaper); }catch(e){}
   const st=$("#doc-stamp"); if(st) st.onchange=()=>{ S.doc.stamp=st.checked; render(); };
+  const ft=$("#doc-fit"); if(ft) ft.onchange=()=>{ S.doc.fit=ft.checked; render(); };
   const l=$("#doc-lang"); if(l) l.onchange=()=>{ S.doc.lang=l.value; render(); };
   const sy=$("#doc-style"); if(sy) sy.onchange=()=>{ S.doc.style=sy.value; S.doc.styleSet=true; render(); };
   $("#doc-pdf").onclick=()=>onOut("pdf").catch(e=>toast("تعذر: "+(e.message||e)));
@@ -2967,7 +2987,7 @@ function bindSettings(){
     st.bank={holder:v("b-h"),name:v("b-n"),nameAr:v("b-na"),account:v("b-a"),iban:v("b-i"),swift:v("b-s")};
     st.numbering={prefix:(v("n-pre")||"ALH").trim().toUpperCase().replace(/[^A-Z0-9]/g,"")||"ALH", start:{...st.numbering.start}};
     Object.values(SERIES).forEach(s=>{ const el=$("#n-"+s); if(el&&!el.disabled) st.numbering.start[s]=Math.max(1,parseInt(el.value,10)||1); });
-    st.stampDefault=$("#s-stamp").checked;
+    st.stampDefault=$("#s-stamp").checked; st.fitOnePage=$("#s-fit").checked;
     st.tpl.completionIntro=v("t-ci"); st.tpl.completionDate=v("t-cd"); st.tpl.completionList=v("t-cl"); st.tpl.completionConfirm=v("t-cc"); st.tpl.warrantyReporting=v("t-wr");
     st.tpl.coverEn=v("t-ce"); st.tpl.coverAr=v("t-ca"); st.tpl.coverShortEn=v("t-cse"); st.tpl.coverShortAr=v("t-csa");
     Object.keys(st.tpl.warranty).forEach(k=>{ st.tpl.warranty[k].body=v("tw-"+k+"-b"); st.tpl.warranty[k].exclusions=v("tw-"+k+"-e"); });
