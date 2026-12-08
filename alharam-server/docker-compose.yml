@@ -13,6 +13,7 @@ services:
       - GH_TOKEN=${GH_TOKEN:-}
       - INIT_ADMIN_SALT=${INIT_ADMIN_SALT:-}
       - INIT_ADMIN_HASH=${INIT_ADMIN_HASH:-}
+      - INTAKE_TOKEN=${INTAKE_TOKEN:-}
     command:
       - sh
       - -c

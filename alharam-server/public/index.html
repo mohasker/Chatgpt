@@ -1006,7 +1006,7 @@ const MONTHS_AR = ["يناير","فبراير","مارس","أبريل","مايو
 const DAYS_EN = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
 const ROLES = {admin:"الإدارة (Admin / CEO)", accountant:"محاسب"};
 /* what each role may do; admin may do everything */
-const ACCOUNTANT_CAN = new Set(["invoices","edit","submit","print","pay","customers","register","send"]);
+const ACCOUNTANT_CAN = new Set(["lpo","invoices","edit","submit","print","pay","customers","register","send"]);
 /* built-in accounts used until the admin saves their own; both must change the temporary password at first login */
 const DEFAULT_USERS = [{"u": "admin", "name": "CEO", "role": "admin", "salt": "9858c433283d5896dba86956", "hash": "8c3041cfb45193859229bc73925f5e846d8fb4e25acde766c2a6785eb57e9b03", "active": true, "mustChange": true}, {"u": "accountant", "name": "المحاسب", "role": "accountant", "salt": "8c9607a780ba23edea1cad41", "hash": "ce036a645e3f6e8d2dcc2a5154b775b56ce3891d07215f66af03e6fb8460d382", "active": true, "mustChange": true}];
 
@@ -1060,7 +1060,7 @@ const S = {
   repTab:"register", rep:{from:"",to:"",customer:"",status:"",kind:"accounts",group:"month"},
   reg:{type:"", q:""}, custQ:"",
   doc:{lang:"en", style:"detailed", stamp:null},
-  meta:{}, ai:{}, chqs:null, qbMonth:""
+  meta:{}, ai:{}, chqs:null, qbMonth:"", lpos:[], lpoTab:"active"
 };
 let DB=null, USER=null, DL=null, MCP=null, SAMPLE=null, DICT=null, ASSETS=null;
 function allUsers(){ const m={}; for(const u of DEFAULT_USERS) m[u.u]={...u, builtin:true}; for(const [id,u] of Object.entries(S.users||{})) m[id]={...(m[id]||{}), ...u, u:id, builtin:false}; return Object.values(m); }
@@ -1200,7 +1200,7 @@ function localLoad(){
   S.invoices=Object.entries(d.invoices||{}).map(([id,v])=>({...v,id}));
   S.customers=Object.entries(d.customers||{}).map(([id,v])=>({...v,id}));
   S.settings=deepMerge(DEFAULT_SETTINGS, d.settings||{});
-  S.counters=d.counters||{}; S.users=d.users||{}; S.meta=d.meta||{};
+  S.counters=d.counters||{}; S.users=d.users||{}; S.meta=d.meta||{}; S.lpos=Object.entries(d.lpos||{}).map(([id,v])=>({...v,id}));
   S.loaded={inv:true,cus:true,set:true,users:true};
   sortData(); renderSoon();
 }
@@ -1247,6 +1247,7 @@ function subscribe(){
     if(!snap.metadata.fromCache) S.loaded.cus=true; done(); sortData(); renderSoon();
   }, ()=>{ S.loaded.cus=true; S.stale=true; render(); });
   DB.collection("users").onSnapshot(snap=>{ const u={}; snap.docs.forEach(d=>u[d.id]=d.data()); S.users=u; if(!snap.metadata.fromCache) S.loaded.users=true; renderSoon(); }, ()=>{ S.loaded.users=true; renderSoon(); });
+  DB.collection("lpos").onSnapshot(snap=>{ S.lpos=snap.docs.map(d=>({...d.data(),id:d.id})); renderSoon(); }, ()=>{});
   DB.collection("meta").onSnapshot(snap=>{ const m={}; snap.docs.forEach(d=>m[d.id]=d.data()); S.meta=m; }, ()=>{});
   DB.collection("counters").onSnapshot(snap=>{ const c={}; snap.docs.forEach(d=>c[d.id]=d.data()); S.counters=c; }, ()=>{});
   DB.doc("settings/main").onSnapshot(snap=>{
@@ -1311,17 +1312,17 @@ const daysUntil = iso => Math.round((new Date(iso+"T00:00:00")-new Date(todayISO
 const RET_AR={held:"محتجزة",due:"تستحق خلال 30 يوماً",expired:"انتهت المدة — للتحصيل",released:"تم التحصيل"};
 const RET_CHIP={held:"issued",due:"pending",expired:"cancelled-red",released:"paid"};
 const retAlerts = () => S.invoices.map(retInfo).filter(r=>r&&(r.status==="due"||r.status==="expired")).length;
-const ROUTE_PERM = {automation:"automation", retentions:"retention", cheques:"cheques", approvals:"approve", dashboard:"dashboard", invoices:"invoices", special:"invoices", new:"edit", edit:"edit", inv:"invoices", register:"register", reports:"reports", customers:"customers", customer:"customers", statement:"statement", config:"settings", audit:"audit", sequences:"reports", rcpt:"print"};
+const ROUTE_PERM = {lpos:"lpo", lpo:"lpo", automation:"automation", retentions:"retention", cheques:"cheques", approvals:"approve", dashboard:"dashboard", invoices:"invoices", special:"invoices", new:"edit", edit:"edit", inv:"invoices", register:"register", reports:"reports", customers:"customers", customer:"customers", statement:"statement", config:"settings", audit:"audit", sequences:"reports", rcpt:"print"};
 function parseHash(){
   const h=decodeURIComponent((location.hash||"").slice(1));
-  const simple=["automation","retentions","cheques","approvals","dashboard","invoices","special","register","reports","customers","config","audit","sequences"];
+  const simple=["lpos","automation","retentions","cheques","approvals","dashboard","invoices","special","register","reports","customers","config","audit","sequences"];
   if(!h) return {name:"", arg:""};
   if(simple.includes(h)) return {name:h, arg:""};
   if(h==="new"||h==="new-invoice") return {name:"new",arg:"invoice"};
   if(h==="new-proforma") return {name:"new",arg:"proforma"};
   if(h==="new-special") return {name:"new",arg:"special"};
   let m=h.match(/^rcpt-(.+)-(\d+)$/); if(m) return {name:"rcpt",arg:m[1],k:+m[2]};
-  m=h.match(/^(inv|edit|doc-credit|doc-invoice|doc-completion|doc-warranty|doc-cover|doc-delivery|doc-pack|customer|statement)-(.+)$/);
+  m=h.match(/^(lpo|inv|edit|doc-credit|doc-invoice|doc-completion|doc-warranty|doc-cover|doc-delivery|doc-pack|customer|statement)-(.+)$/);
   if(m) return {name:m[1],arg:m[2]};
   return {name:"",arg:""};
 }
@@ -1374,6 +1375,7 @@ const IC = {
   lock:'<svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/></svg>',
   out:'<svg viewBox="0 0 24 24"><path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/></svg>',
   check:'<svg viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg>',
+  inbox:'<svg viewBox="0 0 24 24"><path d="M3 13l3-8h12l3 8v6H3z"/><path d="M3 13h5l1 3h6l1-3h5"/></svg>',
   cheque:'<svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 14h5M6 10h8M16 14h2"/></svg>',
   bolt:'<svg viewBox="0 0 24 24"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg>',
   mic:'<svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></svg>',
@@ -1382,11 +1384,11 @@ const IC = {
 
 /* ---------------- shell ---------------- */
 const NAV=[
-  ["dashboard","لوحة التحكم",IC.dash,"dashboard"],["approvals","بانتظار الاعتماد",IC.check,"approve"],["retentions","المحتجزات",IC.lock,"retention"],["invoices","الفواتير",IC.inv,"invoices"],["new","فاتورة جديدة",IC.plus,"edit"],
+  ["dashboard","لوحة التحكم",IC.dash,"dashboard"],["approvals","بانتظار الاعتماد",IC.check,"approve"],["retentions","المحتجزات",IC.lock,"retention"],["invoices","الفواتير",IC.inv,"invoices"],["new","فاتورة جديدة",IC.plus,"edit"],["lpos","أوامر الشراء (LPO)",IC.inbox,"lpo"],
   ["special","الفواتير المجمعة",IC.stack,"invoices"],["register","سجل المستندات",IC.reg,"register"],["reports","التقارير",IC.rep,"reports"],["cheques","الشيكات",IC.cheque,"cheques"],["automation","الأتمتة والتكامل",IC.bolt,"automation"],
   ["sep"],["customers","العملاء",IC.users,"customers"],["sequences","التسلسل",IC.hash,"reports"],["audit","سجل التدقيق",IC.shield,"audit"],["config","الإعدادات",IC.gear,"settings"]
 ];
-function navActive(n){ const r=S.route.name; if(n==="invoices") return ["invoices","inv","edit","rcpt"].includes(r)||r.startsWith("doc"); if(n==="customers") return ["customers","customer","statement"].includes(r); return r===n; }
+function navActive(n){ const r=S.route.name; if(n==="lpos") return r==="lpos"||r==="lpo"; if(n==="invoices") return ["invoices","inv","edit","rcpt"].includes(r)||r.startsWith("doc"); if(n==="customers") return ["customers","customer","statement"].includes(r); return r===n; }
 function connLabel(){ return S.mode==="cloud" ? (S.stale?'<span class="conn"><i class="dot warn"></i>البيانات قد لا تكون محدّثة</span>':'<span class="conn"><i class="dot ok"></i>متصل بقاعدة البيانات السحابية</span>')
     : S.mode==="local" ? '<span class="conn"><i class="dot warn"></i>وضع محلي — الحفظ في هذا المتصفح</span>' : '<span class="conn"><i class="dot"></i>جارٍ الاتصال…</span>'; }
 function shell(content){
@@ -1395,7 +1397,7 @@ function shell(content){
   return `<div class="shell ${lsGet("alharam-rail")==="c"?"collapsed":""}">
   <aside class="rail">
     <div class="brand"><img src="${IMG.logo}" alt=""><div><b>الحرم</b><small>نظام الفواتير والمستندات</small><small class="ver">${APP_VERSION}</small></div><button class="iconbtn railtog" data-railtog title="تصغير / تكبير القائمة" aria-label="تصغير القائمة"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button></div>
-    <nav class="nav" aria-label="الأقسام">${items.map(x=>x[0]==="sep"?'<div class="sep"></div>':`<a href="#${x[0]}" title="${x[1]}" class="${navActive(x[0])?"on":""}">${x[2]}<span>${x[1]}</span>${x[0]==="approvals"&&pendingCount()?`<b class="nbadge">${pendingCount()}</b>`:""}${x[0]==="retentions"&&retAlerts()?`<b class="nbadge">${retAlerts()}</b>`:""}${x[0]==="invoices"&&contractReminder()?`<b class="nbadge" title="فواتير عقود شهرية لم تُعتمد">${contractReminder().total}</b>`:""}</a>`).join("")}</nav>
+    <nav class="nav" aria-label="الأقسام">${items.map(x=>x[0]==="sep"?'<div class="sep"></div>':`<a href="#${x[0]}" title="${x[1]}" class="${navActive(x[0])?"on":""}">${x[2]}<span>${x[1]}</span>${x[0]==="approvals"&&pendingCount()?`<b class="nbadge">${pendingCount()}</b>`:""}${x[0]==="lpos"&&lpoOpen().length?`<b class="nbadge" title="أوامر شراء قيد التنفيذ">${lpoOpen().length}</b>`:""}${x[0]==="retentions"&&retAlerts()?`<b class="nbadge">${retAlerts()}</b>`:""}${x[0]==="invoices"&&contractReminder()?`<b class="nbadge" title="فواتير عقود شهرية لم تُعتمد">${contractReminder().total}</b>`:""}</a>`).join("")}</nav>
     <div class="rail-foot">
       <div class="who"><span class="av">${esc((s.name||s.u||"?").trim().charAt(0).toUpperCase())}</span><div style="min-width:0;flex:1"><b>${esc(s.name)}</b>${esc(ROLES[s.role]||s.role)}</div><button class="iconbtn" data-mypw title="تغيير كلمة المرور" aria-label="تغيير كلمة المرور">${IC.lock}</button><button class="iconbtn" data-logout title="تسجيل الخروج" aria-label="تسجيل الخروج">${IC.out}</button></div>
       ${connLabel()}${!S.canWrite?'<span>صلاحية عرض فقط على هذه المشاركة</span>':''}
@@ -1443,6 +1445,8 @@ function render(){
     else if(r==="config") html=viewSettings();
     else if(r==="audit") html=viewAudit();
     else if(r==="automation") html=viewAutomation();
+    else if(r==="lpos") html=viewLpos();
+    else if(r==="lpo") html=viewLpo(S.route.arg);
   }catch(e){ console.error(e); html=`<div class="banner bad">حدث خطأ أثناء العرض: ${esc(e.message)}</div>`; }
   $("#app").innerHTML = shell(html);
   bind();
@@ -1580,6 +1584,7 @@ function viewDashboard(){
       <a class="rowcard" href="#retentions" style="text-decoration:none;color:inherit"><span>محتجزات انتهت مدتها أو تستحق خلال 30 يوماً</span><b>${retAlerts()}</b></a>
       <div class="rowcard"><span>بانتظار اعتماد الإدارة</span><b>${pend.length}</b></div>
       <div class="rowcard"><span>مسودات لم تُرسل</span><b>${drafts.length}</b></div>
+      <a class="rowcard" href="#lpos" style="text-decoration:none;color:inherit"><span>أوامر شراء قيد التنفيذ (لم تُفوتر)</span><b>${lpoOpen().length}</b></a>
       <a class="rowcard" href="#automation" style="text-decoration:none;color:inherit"><span>عقود شهرية مفعّلة / مسودات تلقائية تنتظر</span><b>${contractRoots().length} / ${S.invoices.filter(i=>i.autoGenerated&&i.status==="draft").length}</b></a>
       <div class="rowcard"><span>آخر رقم فاتورة</span><b class="code">${esc(lastSerial("INV")||"—")}</b></div></div>
   </div>
@@ -1784,7 +1789,7 @@ function viewEditor(id, kind){
   const e=ED, isSp=e.kind==="special", locked=!!id && isLocked(invById(id)), dis=locked?"disabled":"";
   const custOpts=`<option value="">— اختر العميل —</option>`+S.customers.filter(c=>!c.archived||c.id===e.customerId).map(c=>`<option value="${esc(c.id)}" ${e.customerId===c.id?"selected":""}>${esc(c.name)}</option>`).join("");
   const dl=(idd,f)=>`<datalist id="${idd}">${suggest(f).map(v=>`<option value="${esc(v)}">`).join("")}</datalist>`;
-  return `<div class="top"><div><h1>${id?"تعديل "+(isSp?"الفاتورة المجمعة":KIND[e.kind])+" "+esc(dispNo(e)):"إنشاء "+KIND[e.kind]}</h1>${e.returnNote?`<div class="banner">ملاحظة الإدارة عند الإعادة: ${esc(e.returnNote)}</div>`:""}<p>${e.repeatOf&&!id?"نسخة مكررة من "+esc(e.repeatOf)+" — راجع البيانات وعدّل ما تريد. ":""}${locked?"الفاتورة معتمدة: البيانات المالية مقفلة. يمكن تعديل بيانات المشروع والشهادات وخيار الختم فقط.":isSp?"تسلسل خاص لا يدخل في الحسابات العامة.":"تُحفظ كمسودة، ويُعطى الرقم التسلسلي الرسمي عند الاعتماد."}</p></div>
+  return `<div class="top"><div><h1>${id?"تعديل "+(isSp?"الفاتورة المجمعة":KIND[e.kind])+" "+esc(dispNo(e)):"إنشاء "+KIND[e.kind]}</h1>${e.returnNote?`<div class="banner">ملاحظة الإدارة عند الإعادة: ${esc(e.returnNote)}</div>`:""}${e.lpoId&&lpoById(e.lpoId)?`<div class="banner info">من أمر الشراء <a href="#lpo-${esc(e.lpoId)}" class="code">${esc(lpoById(e.lpoId).no||"")}</a> — البنود والكميات من الأمر، عدّلها إن لزم.</div>`:""}<p>${e.repeatOf&&!id?"نسخة مكررة من "+esc(e.repeatOf)+" — راجع البيانات وعدّل ما تريد. ":""}${locked?"الفاتورة معتمدة: البيانات المالية مقفلة. يمكن تعديل بيانات المشروع والشهادات وخيار الختم فقط.":isSp?"تسلسل خاص لا يدخل في الحسابات العامة.":"تُحفظ كمسودة، ويُعطى الرقم التسلسلي الرسمي عند الاعتماد."}</p></div>
   <div class="actions">${!locked&&!(isSp&&e.mode==="grouped")&&SAMPLE?`<button type="button" class="btn gold" id="e-ai">✨ إدخال ذكي — ملف LPO / صوت / نص</button>`:""}<a class="btn ghost" href="${id?"#inv-"+esc(id):"#invoices"}">${IC.back}رجوع</a></div></div>
   <form id="editor-form" class="stack" novalidate>
   <div class="panel"><h2>بيانات ${isSp?"الفاتورة المجمعة":"الفاتورة"} ${locked?`<span class="lock">${IC.lock}مقفلة بعد الاعتماد</span>`:""}</h2>
@@ -1893,7 +1898,7 @@ function buildRecord(base){
     data.lines=(data.linked||[]).map(x=>({desc:`Invoice No. ${x.no} dated ${dmy(x.date)}${x.desc?" – "+x.desc:""}`,unit:"",qty:null,price:null,amount:x.amount}));
     data.deductions=[];
   } else {
-    data.lines=(data.lines||[]).map(l=>l.heading?{desc:String(l.desc||""),heading:true}:{desc:String(l.desc||""),unit:String(l.unit||""),qty:blank(l.qty)?null:Number(l.qty),price:blank(l.price)?null:Number(l.price),...(blank(l.qty)&&blank(l.price)&&!blank(l.amount)?{amount:Number(l.amount)}:{})});
+    data.lines=(data.lines||[]).map(l=>l.heading?{desc:String(l.desc||""),heading:true}:{desc:String(l.desc||""),unit:String(l.unit||""),qty:blank(l.qty)?null:Number(l.qty),price:blank(l.price)?null:Number(l.price),...(blank(l.qty)&&blank(l.price)&&!blank(l.amount)?{amount:Number(l.amount)}:{}),...(l.lpoLine!=null&&data.lpoId?{lpoLine:l.lpoLine}:{})});
     const sub=calc(data).sub;
     data.discount=discAmt(data, sub);
     data.deductions=(data.deductions||[]).filter(d=>String(d.label||"").trim()||Number(d.pct)||Number(d.amount)).map(d=>({label:String(d.label||""),pct:blank(d.pct)?null:Number(d.pct),amount:dedAmount(d,sub)}));
@@ -1977,7 +1982,7 @@ function shiftMonthText(txt, fromISO, toISO){
   s=s.replace(new RegExp("(^|\\D)"+pad(fm)+"([/-])"+fy+"(?!\\d)","g"),"$1"+pad(tm)+"$2"+ty);
   return s;
 }
-const REPEAT_DROP=["attachments","id","no","snap","docNos","issuedAt","issuedBy","imported","reviewed","reviewedAt","reviewedBy","sheet","cancelReason","cancelledAt","cancelledBy","convertedTo","fromProforma","createdAt","createdBy","updatedAt","updatedBy","transferredDate","transferRef","transferAmount"];
+const REPEAT_DROP=["lpoId","attachments","id","no","snap","docNos","issuedAt","issuedBy","imported","reviewed","reviewedAt","reviewedBy","sheet","cancelReason","cancelledAt","cancelledBy","convertedTo","fromProforma","createdAt","createdBy","updatedAt","updatedBy","transferredDate","transferRef","transferAmount"];
 function repeatDraft(i, newDate, shift){
   const n=clone(i); for(const k of REPEAT_DROP) delete n[k];
   const sh=t=>shift?shiftMonthText(t,i.date,newDate):t;
@@ -2046,7 +2051,7 @@ function viewInvoice(id){
   ${(draft||pending)&&!isSp?checksPanel(i):""}
   ${cancelled?`<div class="banner bad">ملغاة — السبب: ${esc(i.cancelReason||"—")} (${esc(i.cancelledBy||"")}، ${i.cancelledAt?new Date(i.cancelledAt).toLocaleDateString("en-GB"):""})</div>`:''}
   ${awaitingReview(i)?`<div class="banner"><span>فاتورة مستوردة من Excel (الورقة: ${esc(i.sheet||"")}) — حالة السداد غير مؤكدة، ولا تدخل في مؤشرات التحصيل حتى تُراجع.</span>${isAdmin()?'<span class="actions"><button class="btn sm" id="rev-paid">مدفوعة بالكامل</button><button class="btn sm" id="rev-unpaid">غير مدفوعة</button></span>':''}</div>`:''}
-  ${i.repeatOf?`<div class="banner info">مكررة من الفاتورة ${esc(i.repeatOf)}</div>`:''}${i.convertedTo?`<div class="banner info">حُوّلت إلى الفاتورة ${esc(i.convertedTo)}</div>`:''}${i.fromProforma?`<div class="banner info">منشأة من الفاتورة المبدئية ${esc(i.fromProforma)}</div>`:''}
+  ${i.repeatOf?`<div class="banner info">مكررة من الفاتورة ${esc(i.repeatOf)}</div>`:''}${i.lpoId&&lpoById(i.lpoId)?`<div class="banner info">صادرة من أمر الشراء <a class="code" href="#lpo-${esc(i.lpoId)}">${esc(lpoById(i.lpoId).no||"")}</a></div>`:''}${i.convertedTo?`<div class="banner info">حُوّلت إلى الفاتورة ${esc(i.convertedTo)}</div>`:''}${i.fromProforma?`<div class="banner info">منشأة من الفاتورة المبدئية ${esc(i.fromProforma)}</div>`:''}
   ${lsp.length?`<div class="banner info">مدرجة في الفاتورة المجمعة ${lsp.map(s=>`<a href="#inv-${esc(s.id)}" class="code">${esc(dispNo(s))}</a>`).join("، ")}</div>`:''}
   <div class="kpis">
     <div class="kpi"><div class="l">${isSp?"إجمالي التحويل":"صافي الفاتورة"}</div><div class="v">${fmt(c.total)} <small>ر.ق</small></div><div class="s">${c.ded?"بعد استقطاعات "+fmt(c.ded):""}${i.discount?" وخصم "+fmt(i.discount):""}</div></div>
@@ -3044,6 +3049,7 @@ function alertsList(){
   S.invoices.map(i=>({i,r:retInfo(i)})).filter(x=>x.r&&(x.r.status==="expired"||x.r.status==="due")).forEach(({i,r})=>A.push({k:"ret",lvl:r.status==="expired"?"bad":"warn",t:`محتجزات ${fmt(r.amount)} ر.ق — ${i.customerName} (${dispNo(i)}) ${r.status==="expired"?"انتهت مدتها في "+dmy(r.due):"تستحق في "+dmy(r.due)}`,href:"#inv-"+i.id}));
   (S.chqs||[]).filter(c=>["written","delivered"].includes(c.status)&&c.dueDate&&daysUntil(c.dueDate)<=7).sort((a,b)=>a.dueDate<b.dueDate?-1:1).forEach(c=>{ const d=daysUntil(c.dueDate); A.push({k:"chq",lvl:d<=0?"bad":"warn",t:`شيك ${c.no||""} — ${c.payee||""} بمبلغ ${fmt(c.amount)} ر.ق ${d<0?"متأخر "+(-d)+" يوم":d===0?"يستحق اليوم":"يستحق بعد "+d+" يوم"} (${dmy(c.dueDate)})`,href:"#cheques"}); });
   const pend=S.invoices.filter(i=>i.status==="pending"); if(pend.length) A.push({k:"ap",lvl:"warn",t:`${pend.length} فاتورة بانتظار اعتمادك بقيمة ${fmt(pend.reduce((s,i)=>s+calc(i).total,0))} ر.ق`,href:"#approvals"});
+  const LO=lpoOpen(); if(LO.length) A.push({k:"lpo",lvl:LO.some(l=>lpoAge(l)>30)?"warn":"info",t:`أوامر شراء قيد التنفيذ: ${LO.length} بقيمة ${fmt(LO.reduce((s,l)=>s+Math.max(0,lpoTotal(l)-lpoInvoiced(l)),0))} ر.ق${LO.some(l=>lpoAge(l)>30)?` — منها ${LO.filter(l=>lpoAge(l)>30).length} أقدم من 30 يوماً`:""}`,href:"#lpos"});
   const CR=contractReminder(); if(CR) A.push({k:"ctm",lvl:CR.overdue.length?"bad":"warn",t:`فواتير العقود الشهرية: ${CR.total} لم تُعتمد بعد (${MONTH_AR(CR.month)}${CR.overdue.length?" + متأخرة من الشهر السابق":""})`,href:"#invoices"});
   const auto=S.invoices.filter(i=>i.autoGenerated&&i.status==="draft"); if(auto.length) A.push({k:"ct",lvl:"info",t:`${auto.length} مسودة من العقود الشهرية تنتظر المراجعة`,href:"#invoices"});
   const old=S.invoices.filter(i=>i.status==="draft"&&!i.autoGenerated&&i.createdAt&&(Date.now()-new Date(i.createdAt))>7*864e5); if(old.length) A.push({k:"dr",lvl:"info",t:`${old.length} مسودة عمرها أكثر من أسبوع`,href:"#invoices"});
@@ -3071,7 +3077,7 @@ async function backupData(){
   const out={app:"alharam-invoices",version:3,appVersion:APP_VERSION,exportedAt:new Date().toISOString(),settings:st,counters:S.counters,meta:S.meta||{},customers:S.customers,invoices:S.invoices,cheques:[],chequeTemplates:[],chequeConfig:null};
   if(S.mode==="cloud"){
     const all=async c=>{ try{ const sn=await DB.collection(c).limit(1000).get(); return sn.docs.map(d=>({...d.data(),id:d.id})); }catch(e){ return []; } };
-    out.cheques=await all("cheques"); out.chequeTemplates=await all("templates"); S.chqs=out.cheques;
+    out.lpos=await all("lpos"); out.cheques=await all("cheques"); out.chequeTemplates=await all("templates"); S.chqs=out.cheques;
     try{ const c=await DB.doc("config/main").get(); out.chequeConfig=c.exists?c.data():null; }catch(e){}
   } else { const d=lsRead(); out.cheques=Object.entries(d.cheques||{}).map(([id,v])=>({...v,id})); out.chequeTemplates=Object.entries(d.templates||{}).map(([id,v])=>({...v,id})); }
   out.counts={invoices:out.invoices.length,customers:out.customers.length,cheques:out.cheques.length,chequeTemplates:out.chequeTemplates.length};
@@ -3492,6 +3498,180 @@ function bindAttachments(i){
     const cur=invById(i.id); await patchInvoice(i.id,{attachments:(cur.attachments||[]).filter(x=>x.id!==a.id)},"إزالة مستند مؤيد: "+a.name+" — "+reason); await audit("إزالة مستند مؤيد", dispNo(cur), a.name+" — "+reason); toast("تمت الإزالة"); },true,true); });
 }
 
+/* ======================================================================
+   Purchase orders (LPO) from customers: a queue of work received and not yet invoiced.
+   An LPO arrives by upload or from the mailbox (server intake), stays visible as a reminder
+   while the work is done, and becomes an invoice draft when it is marked done (fully or in part).
+   ====================================================================== */
+const LPO_ST={new:["من البريد — تحتاج مراجعة","pending"],open:["قيد التنفيذ","issued"],partial:["فُوتر جزئياً","partial"],done:["تم وفُوتر","paid"],cancelled:["ملغى","cancelled"]};
+const lpoById = id => (S.lpos||[]).find(l=>l.id===id);
+const lpoTotal = l => r2((l.lines||[]).reduce((s,x)=>s+lineTotal(x),0) || Number(l.total)||0);
+const lpoInvoices = l => S.invoices.filter(i=>i.lpoId===l.id && i.status!=="cancelled");
+const lpoInvoiced = l => r2(lpoInvoices(l).reduce((s,i)=>s+calc(i).total,0));
+function lpoStatus(l){
+  if(l.status==="cancelled"||l.status==="new") return l.status;
+  if(l.status==="done") return "done";
+  const t=lpoTotal(l), inv=lpoInvoiced(l);
+  if(t>0 && inv>=t-0.5) return "done";
+  return inv>0?"partial":"open";
+}
+const lpoAge = l => Math.max(0,-daysUntil(String(l.receivedAt||l.createdAt||l.date||todayISO()).slice(0,10)));
+const lpoOpen = () => (S.lpos||[]).filter(l=>["new","open","partial"].includes(lpoStatus(l)));
+/* qty already invoiced for each LPO line (by line index) */
+function lpoLineUsed(l){
+  const used={}; lpoInvoices(l).forEach(i=>(i.lines||[]).forEach(x=>{ if(x.lpoLine!=null) used[x.lpoLine]=r2((used[x.lpoLine]||0)+(blank(x.qty)?1:Number(x.qty)||0)); }));
+  return used;
+}
+
+function viewLpos(){
+  const f=S.lpoTab||"active", all=(S.lpos||[]).slice().sort((a,b)=>String(b.receivedAt||b.createdAt||"").localeCompare(String(a.receivedAt||a.createdAt||"")));
+  const L=all.filter(l=>{ const st=lpoStatus(l); return f==="active"?["new","open","partial"].includes(st):f==="done"?st==="done":f==="cancelled"?st==="cancelled":true; });
+  const open=lpoOpen(), rem=r2(open.reduce((s,l)=>s+Math.max(0,lpoTotal(l)-lpoInvoiced(l)),0)), old=open.filter(l=>lpoAge(l)>30).length;
+  return `<div class="top"><div><h1>أوامر الشراء (LPO)</h1><p>كل أمر شراء يصل من عميل يبقى هنا كتذكير حتى يُنفَّذ ويُفوتر بالكامل.</p></div>
+   <div class="actions">${can("edit")?`<button class="btn primary" id="lpo-new">${IC.plus}أمر شراء جديد</button>`:""}</div></div>
+  <div class="kpis mini" style="margin-bottom:14px">
+   <div class="kpi"><div class="l">أوامر قيد التنفيذ</div><div class="v">${open.length}</div></div>
+   <div class="kpi"><div class="l">قيمة لم تُفوتر بعد</div><div class="v">${fmt(rem)} <small>ر.ق</small></div></div>
+   <div class="kpi"><div class="l">من البريد تحتاج مراجعة</div><div class="v" style="${open.some(l=>l.status==="new")?"color:var(--c-line)":""}">${open.filter(l=>l.status==="new").length}</div></div>
+   <div class="kpi"><div class="l">أقدم من 30 يوماً</div><div class="v" style="${old?"color:var(--bad)":""}">${old}</div></div></div>
+  <div class="tabs" role="tablist">${[["active","قيد التنفيذ"],["done","تم وفُوتر"],["cancelled","ملغاة"],["all","الكل"]].map(([k,t])=>`<button role="tab" data-lpotab="${k}" class="${f===k?"on":""}">${t}</button>`).join("")}</div>
+  ${L.length?`<div class="tw"><table class="t"><thead><tr><th>رقم الـ LPO</th><th>العميل</th><th>الموقع / الأعمال</th><th>التاريخ</th><th>العمر</th><th class="n">القيمة</th><th class="n">فُوتر</th><th class="n">المتبقي</th><th>الحالة</th></tr></thead><tbody>
+   ${L.map(l=>{ const t=lpoTotal(l), inv=lpoInvoiced(l), st=lpoStatus(l), age=lpoAge(l), [lab,cls]=LPO_ST[st];
+     return `<tr class="click" data-lpo="${esc(l.id)}"><td class="code">${esc(l.no||"—")}${(l.attachments||[]).length?" 📎":""}</td><td><bdi>${esc(l.customerName||l.email?.from||"—")}</bdi></td><td class="muted">${esc([l.site,l.typeOfWorks].filter(Boolean).join(" — ")||l.email?.subject||"")}</td><td class="num">${dmy(l.date)||"—"}</td>
+       <td class="num" style="${["new","open","partial"].includes(st)&&age>30?"color:var(--bad);font-weight:700":""}">${["new","open","partial"].includes(st)?age+" يوم":"—"}</td><td class="n">${t?fmt(t):"—"}</td><td class="n">${inv?fmt(inv):"—"}</td><td class="n">${t?fmt(Math.max(0,t-inv)):"—"}</td><td><span class="chip ${cls}">${lab}</span></td></tr>`; }).join("")}
+  </tbody></table></div>`:`<div class="empty"><b>لا توجد أوامر شراء هنا</b>${f==="active"?"عند وصول LPO من عميل، أضفه من الزر بالأعلى أو يصل تلقائياً من البريد.":""}</div>`}`;
+}
+function bindLpos(){
+  $$("[data-lpotab]").forEach(b=>b.onclick=()=>{ S.lpoTab=b.dataset.lpotab; render(); });
+  $$("[data-lpo]").forEach(tr=>tr.onclick=()=>go("lpo-"+tr.dataset.lpo));
+  const n=$("#lpo-new"); if(n) n.onclick=()=>lpoForm(null);
+}
+
+function viewLpo(id){
+  const l=lpoById(id); if(!l) return S.loaded.inv?`<div class="empty"><b>أمر الشراء غير موجود</b><a href="#lpos">العودة</a></div>`:`<div class="empty">جارٍ التحميل…</div>`;
+  const st=lpoStatus(l), [lab,cls]=LPO_ST[st], t=lpoTotal(l), inv=lpoInvoiced(l), invs=lpoInvoices(l), used=lpoLineUsed(l), active=["new","open","partial"].includes(st);
+  return `<div class="top"><div><h1>أمر شراء <span class="code">${esc(l.no||"بدون رقم")}</span></h1><p><bdi>${esc(l.customerName||"—")}</bdi> <span class="chip ${cls}">${lab}</span>${active?` <span class="hint">منذ ${lpoAge(l)} يوماً</span>`:""}</p></div>
+   <div class="actions"><a class="btn ghost" href="#lpos">${IC.back}أوامر الشراء</a>
+   ${can("edit")&&st!=="cancelled"?`<button class="btn" id="lpo-edit">${IC.edit}${l.status==="new"?"مراجعة وإكمال البيانات":"تعديل"}</button>`:""}
+   ${can("edit")&&active&&l.status!=="new"?`<button class="btn" id="lpo-part">تنفيذ جزئي — فاتورة بجزء</button><button class="btn primary" id="lpo-done">${IC.check}تم التنفيذ — إعداد الفاتورة</button>`:""}</div></div>
+  <div class="stack">
+  ${l.status==="new"?`<div class="banner">وصل هذا الأمر من البريد${l.email?.from?" من "+esc(l.email.from):""}${l.email?.subject?" — "+esc(l.email.subject):""}. راجعه وأكمل بياناته (العميل والبنود) ليدخل قائمة التنفيذ.</div>`:""}
+  <div class="kpis"><div class="kpi lead"><div class="l">قيمة الأمر</div><div class="v">${t?fmt(t):"—"} <small>ر.ق</small></div></div>
+   <div class="kpi"><div class="l">فُوتر منه</div><div class="v">${fmt(inv)} <small>ر.ق</small></div><div class="meter"><i style="width:${t?Math.min(100,inv/t*100):0}%"></i></div></div>
+   <div class="kpi"><div class="l">المتبقي</div><div class="v">${fmt(Math.max(0,t-inv))} <small>ر.ق</small></div></div>
+   <div class="kpi"><div class="l">التاريخ</div><div class="v" style="font-size:18px">${dmy(l.date)||"—"}</div><div class="s">${l.site?esc(l.site):""}${l.workOrder?" — WO "+esc(l.workOrder):""}</div></div></div>
+  <div class="cols">
+   <div class="panel"><h2>البنود</h2>${(l.lines||[]).length?`<div class="tw"><table class="t"><thead><tr><th>#</th><th>الوصف</th><th>الوحدة</th><th class="n">الكمية</th><th class="n">السعر</th><th class="n">الإجمالي</th><th class="n">فُوتر</th></tr></thead><tbody>
+     ${(()=>{ let n=0; return l.lines.map((x,k)=>x.heading?`<tr><td></td><td colspan="6"><b>${esc(x.desc)}</b></td></tr>`:`<tr><td>${++n}</td><td style="white-space:pre-line" dir="auto">${esc(x.desc)}</td><td>${esc(x.unit||"")}</td><td class="n">${x.qty??""}</td><td class="n">${x.price!=null?fmt(x.price):""}</td><td class="n">${fmt(lineTotal(x))}</td><td class="n">${used[k]?used[k]:"—"}</td></tr>`).join(""); })()}
+     </tbody></table></div>`:'<p class="hint">لم تُدخل البنود بعد.</p>'}${l.notes?`<p class="hint" style="margin-top:8px">ملاحظات: ${esc(l.notes)}</p>`:""}</div>
+   <div class="stack">
+    <div class="panel"><h2>الفواتير الصادرة من هذا الأمر</h2>${invs.length?invs.map(i=>`<a class="rowcard" href="#inv-${esc(i.id)}" style="text-decoration:none;color:inherit"><span class="code">${esc(dispNo(i))}</span><span>${dmy(i.date)}</span><b>${fmt(calc(i).total)}</b>${chip(statusOf(i))}</a>`).join(""):'<p class="hint">لم تصدر فاتورة بعد.</p>'}</div>
+    ${lpoFilesPanel(l)}
+    <div class="panel"><h2>السجل</h2>${(l.history||[]).slice().reverse().map(h=>`<div class="hint">${esc(h.action)} — ${new Date(h.at).toLocaleString("en-GB")}${h.by?" — "+esc(h.by):""}</div>`).join("")||'<p class="hint">—</p>'}
+     <div class="actions" style="margin-top:10px">${isAdmin()&&st!=="cancelled"&&!invs.length?`<button class="btn sm danger" id="lpo-cancel">إلغاء الأمر</button>`:""}${isAdmin()&&st==="done"&&l.status==="done"?`<button class="btn sm" id="lpo-reopen">إعادة فتح</button>`:""}${can("edit")&&active&&l.status!=="new"&&invs.length?`<button class="btn sm" id="lpo-close">إقفال الأمر (لا فواتير أخرى)</button>`:""}</div></div>
+   </div></div></div>`;
+}
+function lpoFilesPanel(l){
+  const L=l.attachments||[], canAdd=!!ASSETS&&can("edit");
+  return `<div class="panel"><h2>ملف الـ LPO والمستندات ${canAdd?`<label class="btn sm">${IC.plus}إرفاق<input type="file" id="lpo-att" accept=".pdf,application/pdf,image/*,.csv,.txt" multiple hidden></label>`:""}</h2>
+   ${L.length?`<div class="att-list">${L.map((a,k)=>`<div class="att">${/^image\//.test(a.type)?`<img src="${esc(attUrl(a))}" alt="" loading="lazy">`:`<span class="att-ic">${esc(ATT_TYPES[a.type]||"ملف")}</span>`}<div class="att-meta"><b dir="auto">${esc(a.name)}</b><span class="hint">${a.source?esc(a.source)+" — ":""}${a.at?new Date(a.at).toLocaleDateString("en-GB"):""}</span></div><span class="actions"><a class="btn sm" href="${esc(attUrl(a))}" target="_blank" rel="noopener">عرض</a><button class="btn sm" data-lpodl="${k}">تنزيل</button></span></div>`).join("")}</div>`:'<p class="hint">لا يوجد ملف مرفق.</p>'}</div>`;
+}
+async function saveLpo(id, data, action){
+  const now=new Date().toISOString(), old=id?lpoById(id):null, lid=id||uid("lpo");
+  const rec={...(old||{}), ...data, updatedAt:now, updatedBy:actor(), history:[...((old&&old.history)||[]),{at:now,by:actor(),action}].slice(-40)};
+  delete rec.id; if(!old){ rec.createdAt=now; rec.createdBy=actor(); rec.receivedAt=rec.receivedAt||now; }
+  rec.total=lpoTotal(rec);
+  await Store.save("lpos",lid,rec); await audit(action, rec.no||lid, rec.customerName||""); return lid;
+}
+function bindLpo(){
+  const l=lpoById(S.route.arg); if(!l) return;
+  const e=$("#lpo-edit"); if(e) e.onclick=()=>lpoForm(l);
+  const d=$("#lpo-done"); if(d) d.onclick=()=>invoiceFromLpo(l,null);
+  const p=$("#lpo-part"); if(p) p.onclick=()=>lpoPartialModal(l);
+  const c=$("#lpo-cancel"); if(c) c.onclick=()=>confirmBox(`إلغاء أمر الشراء ${l.no||""}؟`,"إلغاء",async reason=>{ await saveLpo(l.id,{status:"cancelled",cancelReason:reason},"إلغاء أمر شراء — "+reason); toast("تم الإلغاء"); },true,true);
+  const r=$("#lpo-reopen"); if(r) r.onclick=async()=>{ await saveLpo(l.id,{status:"open"},"إعادة فتح أمر الشراء"); toast("أُعيد فتحه"); };
+  const cl=$("#lpo-close"); if(cl) cl.onclick=()=>confirmBox("إقفال الأمر واعتباره منتهياً حتى لو بقي جزء لم يُفوتر؟","إقفال",async reason=>{ await saveLpo(l.id,{status:"done",closeNote:reason},"إقفال أمر الشراء — "+reason); toast("تم الإقفال"); },false,true);
+  $$("[data-lpodl]").forEach(b=>b.onclick=()=>downloadAttachment((lpoById(l.id).attachments||[])[+b.dataset.lpodl]));
+  const att=$("#lpo-att"); if(att) att.onchange=async()=>{ const files=[...att.files]; if(!files.length) return; const {out,skipped}=await storeAttachments(files,"إرفاق يدوي");
+    if(out.length) await saveLpo(l.id,{attachments:[...(lpoById(l.id).attachments||[]),...out]},"إرفاق: "+out.map(a=>a.name).join("، "));
+    toast(out.length?"تم الحفظ":"لم يُحفظ"); if(skipped.length) setTimeout(()=>toast("لم يُحفظ: "+skipped.join("، ")),1600); };
+}
+
+/* new / edit form; on new it can read the attached LPO with Claude (where available) */
+function lpoLinesRows(lines){ return lines.map((x,k)=>`<tr data-k="${k}"><td><input data-lf="desc" value="${esc(x.desc||"")}" dir="auto" aria-label="الوصف"></td><td><select class="unit" data-lf="unit">${unitOpts(x.unit)}</select></td><td><input class="ltr" data-lf="qty" value="${esc(x.qty??"")}" inputmode="decimal" aria-label="الكمية"></td><td><input class="ltr" data-lf="price" value="${esc(x.price??"")}" inputmode="decimal" aria-label="السعر"></td><td><button type="button" class="iconbtn" data-ldel="${k}" aria-label="حذف">${IC.trash}</button></td></tr>`).join(""); }
+function lpoForm(l){
+  const e=l?clone(l):{lines:[{desc:"",unit:"",qty:"",price:""}],date:todayISO()}; let files=[], extracted=false;
+  const custOpts=`<option value="">— اختر العميل —</option>`+S.customers.filter(c=>!c.archived||c.id===e.customerId).map(c=>`<option value="${esc(c.id)}" ${e.customerId===c.id?"selected":""}>${esc(c.name)}</option>`).join("");
+  modal(`<h3>${l?"تعديل أمر الشراء":"أمر شراء جديد (LPO)"}</h3>
+   ${!l&&ASSETS!==undefined?`<div class="banner info" style="margin:0 0 10px;display:block">أرفق ملف الـ LPO (PDF أو صورة) ليُحفظ مع الأمر${SAMPLE?"، ويقرأ Claude بياناته ويملأ النموذج":""}.
+     <div class="actions" style="margin-top:8px"><label class="btn sm">${IC.img}اختيار الملف<input type="file" id="lf-file" accept=".pdf,application/pdf,image/*,.xlsx,.xls,.csv,.txt" multiple hidden></label>${SAMPLE?`<button type="button" class="btn sm gold" id="lf-read" disabled>✨ قراءة الملف وتعبئة البيانات</button>`:""}<span class="hint" id="lf-files"></span></div></div>`:""}
+   ${l&&l.status==="new"&&SAMPLE&&(l.attachments||[]).length?`<div class="actions" style="margin-bottom:8px"><button type="button" class="btn sm gold" id="lf-readatt">✨ قراءة الملف المرفق من البريد</button></div>`:""}
+   <div class="grid g2"><label class="f">العميل<select class="i" id="lf-cust">${custOpts}</select></label><label class="f">رقم الـ LPO<input class="i ltr" id="lf-no" value="${esc(e.no||"")}"></label>
+    <label class="f">التاريخ<input type="date" class="i" id="lf-date" value="${esc(e.date||"")}"></label><label class="f">أمر العمل (اختياري)<input class="i ltr" id="lf-wo" value="${esc(e.workOrder||"")}"></label>
+    <label class="f">الموقع / المدرسة<input class="i ltr" id="lf-site" value="${esc(e.site||"")}"></label><label class="f">نوع الأعمال<input class="i ltr" id="lf-tow" value="${esc(e.typeOfWorks||"")}"></label></div>
+   <h3 style="font-size:13.5px;margin:12px 0 6px">البنود</h3>
+   <div class="tw" style="border:0"><table class="lines"><thead><tr><th>الوصف</th><th style="width:80px">الوحدة</th><th style="width:80px">الكمية</th><th style="width:100px">السعر</th><th style="width:36px"></th></tr></thead><tbody id="lf-lines">${lpoLinesRows(e.lines||[])}</tbody></table></div>
+   <div class="actions" style="margin-top:6px"><button type="button" class="btn sm" id="lf-add">${IC.plus}بند</button><span class="hint" id="lf-tot"></span></div>
+   <label class="f" style="margin-top:10px">ملاحظات<textarea class="i" id="lf-notes" rows="2">${esc(e.notes||"")}</textarea></label>
+   <p class="hint" id="lf-res"></p>
+   <div class="foot"><button class="btn" data-close>إلغاء</button><button class="btn primary" id="lf-ok">حفظ</button></div>`,(bg,close)=>{
+    const body=$("#lf-lines",bg), res=$("#lf-res",bg);
+    const tot=()=>{ $("#lf-tot",bg).textContent="الإجمالي: "+fmt(e.lines.reduce((s,x)=>s+lineTotal(x),0))+" ر.ق"; };
+    const redraw=()=>{ body.innerHTML=lpoLinesRows(e.lines); tot(); };
+    body.addEventListener("input",ev=>{ const el=ev.target.closest("[data-lf]"); if(!el) return; const x=e.lines[+el.closest("tr").dataset.k]; x[el.dataset.lf]=el.dataset.lf==="qty"||el.dataset.lf==="price"?el.value.replace(/,/g,""):el.value; tot(); });
+    body.addEventListener("click",ev=>{ const b=ev.target.closest("[data-ldel]"); if(!b) return; e.lines.splice(+b.dataset.ldel,1); if(!e.lines.length) e.lines.push({desc:"",unit:"",qty:"",price:""}); redraw(); });
+    $("#lf-add",bg).onclick=()=>{ e.lines.push({desc:"",unit:"",qty:"",price:""}); redraw(); }; tot();
+    const fillFrom=d=>{ if(!d) return; const s=v=>typeof v==="string"?v.trim():""; if(s(d.customerId)&&custById(s(d.customerId))) $("#lf-cust",bg).value=s(d.customerId);
+      if(s(d.ref)) $("#lf-no",bg).value=s(d.ref); if(/^\d{4}-\d{2}-\d{2}$/.test(s(d.date))) $("#lf-date",bg).value=s(d.date);
+      if(s(d.workOrder)) $("#lf-wo",bg).value=s(d.workOrder); if(s(d.site)) $("#lf-site",bg).value=s(d.site); if(s(d.typeOfWorks)) $("#lf-tow",bg).value=s(d.typeOfWorks);
+      const L=(Array.isArray(d.lines)?d.lines:[]).filter(x=>x&&(s(x.desc)||x.price!=null)).map(x=>({desc:s(x.desc),unit:s(x.unit),qty:x.qty==null?"":String(x.qty),price:x.price==null?"":String(x.price)}));
+      if(L.length){ e.lines=L; redraw(); } extracted=true;
+      if(!s(d.customerId)&&s(d.customerName)) res.textContent="لم يُعثر على العميل «"+s(d.customerName)+"» — اختره من القائمة."; };
+    const readFiles=async(list)=>{ res.textContent="جارٍ قراءة الملف…"; try{ const att=await readAttachments(list,S._imgLim||(await SAMPLE.limits().catch(()=>({}))).images);
+        res.textContent="Claude يقرأ أمر الشراء…"; const d=await SAMPLE.json(smartPrompt("This is a customer's purchase order (LPO). Extract it for a purchase-order record.",att.images.length>0,att.text),att.images.length?{images:att.images}:{});
+        fillFrom(d); res.textContent=res.textContent.startsWith("لم يُعثر")?res.textContent:"تمت التعبئة — راجع البيانات ثم احفظ."; }catch(err){ res.textContent=aiErr(err); } };
+    const ff=$("#lf-file",bg); if(ff) ff.onchange=()=>{ files=[...ff.files]; $("#lf-files",bg).textContent=files.map(f=>"📎 "+f.name).join("، "); const rb=$("#lf-read",bg); if(rb) rb.disabled=!files.length; };
+    const rb=$("#lf-read",bg); if(rb) rb.onclick=()=>readFiles(files);
+    const ra=$("#lf-readatt",bg); if(ra) ra.onclick=async()=>{ const fl=[]; for(const a of l.attachments){ try{ const r=await fetch(attUrl(a)); const b=await r.blob(); fl.push(new File([b],a.name,{type:a.type})); }catch(x){} } readFiles(fl); };
+    $("#lf-ok",bg).onclick=async()=>{
+      const cid=$("#lf-cust",bg).value, c=custById(cid), no=$("#lf-no",bg).value.trim();
+      if(!cid){ res.textContent="اختر العميل"; return; }
+      e.lines=e.lines.filter(x=>String(x.desc||"").trim()||!blank(x.price));
+      const dup=(S.lpos||[]).find(x=>x.id!==(l&&l.id)&&x.status!=="cancelled"&&x.customerId===cid&&no&&String(x.no||"").trim().toLowerCase()===no.toLowerCase());
+      if(dup){ res.innerHTML=`أمر الشراء ${esc(no)} لهذا العميل مسجّل من قبل — <a href="#lpo-${esc(dup.id)}">افتحه</a>`; return; }
+      const b=$("#lf-ok",bg); b.disabled=true;
+      try{ let attachments=(l&&l.attachments)||[];
+        if(files.length){ const st=await storeAttachments(files,"ملف الـ LPO"); attachments=[...attachments,...st.out]; }
+        const data={customerId:cid,customerName:c?c.name:"",no,date:$("#lf-date",bg).value,workOrder:$("#lf-wo",bg).value.trim(),site:$("#lf-site",bg).value.trim(),typeOfWorks:$("#lf-tow",bg).value.trim(),notes:$("#lf-notes",bg).value.trim(),
+          lines:e.lines.map(x=>({desc:String(x.desc||""),unit:String(x.unit||""),qty:blank(x.qty)?null:Number(x.qty),price:blank(x.price)?null:Number(x.price)})),attachments,status:(l&&l.status&&l.status!=="new")?l.status:"open",source:(l&&l.source)||"upload"};
+        const id=await saveLpo(l&&l.id,data,l?(l.status==="new"?"مراجعة أمر شراء وارد من البريد":"تعديل أمر شراء"):"إضافة أمر شراء"+(extracted?" (قراءة ذكية)":""));
+        close(); toast("تم حفظ أمر الشراء"); go("lpo-"+id);
+      }catch(err){ b.disabled=false; res.textContent="تعذر الحفظ: "+(err.message||err.code||err); } };
+  });
+}
+/* invoice draft from an LPO: whole remaining quantities, or chosen quantities */
+function invoiceFromLpo(l, qtys){
+  const used=lpoLineUsed(l), c=custById(l.customerId)||{};
+  const lines=[]; (l.lines||[]).forEach((x,k)=>{ if(x.heading){ lines.push({desc:x.desc,heading:true}); return; }
+    const full=blank(x.qty)?1:Number(x.qty)||0, left=r2(full-(used[k]||0)), q=qtys?Number(qtys[k]||0):left; if(!(q>0)) return;
+    lines.push({desc:x.desc,unit:x.unit||"",qty:blank(x.qty)?"":String(q),price:x.price==null?"":String(x.price),lpoLine:k}); });
+  if(!lines.some(x=>!x.heading)){ toast("لا توجد كميات متبقية للفوترة في هذا الأمر"); return; }
+  const n=blankInvoice("invoice");
+  Object.assign(n,{customerId:l.customerId,customerName:c.name||l.customerName||"",customerNameEn:c.nameEn||"",customerAddress:c.address||"",customerPhone:c.phone||"",customerPobox:c.pobox||"",customerEmail:c.email||"",
+    ref:l.no||"",workOrder:l.workOrder||"",site:l.site||"",typeOfWorks:l.typeOfWorks||"",lines,lpoId:l.id,attachments:clone(l.attachments||[]).map(a=>({...a,source:"أمر الشراء "+(l.no||"")})),notes:"من أمر الشراء "+(l.no||"")});
+  ED=n; ED._id=null; ED._kind="invoice"; location.hash="new";
+  toast("أُعدّت مسودة الفاتورة من أمر الشراء — راجعها ثم احفظ");
+}
+function lpoPartialModal(l){
+  const used=lpoLineUsed(l);
+  modal(`<h3>تنفيذ جزئي — ${esc(l.no||"")}</h3><p class="hint">اكتب الكمية المنفّذة الآن لكل بند. تُعدّ فاتورة بهذه الكميات، ويبقى الباقي مفتوحاً.</p>
+   <div class="tw" style="border:0"><table class="lines"><thead><tr><th>البند</th><th style="width:80px">الأمر</th><th style="width:80px">فُوتر</th><th style="width:100px">ينفّذ الآن</th></tr></thead><tbody>
+   ${(l.lines||[]).map((x,k)=>x.heading?"":`<tr><td dir="auto">${esc(String(x.desc||"").slice(0,80))}</td><td class="num">${blank(x.qty)?1:x.qty}</td><td class="num">${used[k]||0}</td><td><input class="ltr" data-pq="${k}" inputmode="decimal" value="${esc(String(Math.max(0,r2((blank(x.qty)?1:Number(x.qty))-(used[k]||0)))))}"></td></tr>`).join("")}</tbody></table></div>
+   <div class="foot"><button class="btn" data-close>إلغاء</button><button class="btn primary" id="pq-ok">إعداد الفاتورة</button></div>`,(bg,close)=>{
+    $("#pq-ok",bg).onclick=()=>{ const q={}; $$("[data-pq]",bg).forEach(i=>q[i.dataset.pq]=i.value.replace(/,/g,"")); close(); invoiceFromLpo(lpoById(l.id),q); };
+  });
+}
+
 /* ---------------- events ---------------- */
 function bind(){
   const r=S.route.name;
@@ -3520,6 +3700,8 @@ function bind(){
   if(r==="customer") bindCustomer();
   if(r==="config") bindSettings();
   if(r==="automation") bindAutomation();
+  if(r==="lpos") bindLpos();
+  if(r==="lpo") bindLpo();
   if(r==="audit"){ liveInput("#aud-q",v=>S.auditQ=v); const b=$("#aud-reload"); b&&(b.onclick=()=>{AUDIT=null; render();}); }
 }
 function liveInput(sel, set){ const el=$(sel); if(!el) return; el.oninput=()=>{ set(el.value); const p=el.selectionStart; render(); const n=$(sel); if(n){ n.focus(); try{ n.setSelectionRange(p,p); }catch(e){} } }; }
@@ -3743,6 +3925,7 @@ function bindSettings(){
       let n=0; for(const c of d.customers||[]){ const {id,...x}=c; if(okId(id)){ await Store.save("customers",id,x); n++; } }
       for(const i of d.invoices||[]){ const {id,...x}=i; if(okId(id)){ await Store.save("invoices",id,x); n++; } }
       for(const c of d.cheques||[]){ const {id,...x}=c; if(okId(id)){ await Store.save("cheques",id,x); n++; } }
+      for(const c of d.lpos||[]){ const {id,...x}=c; if(okId(id)){ await Store.save("lpos",id,x); n++; } }
       for(const t of d.chequeTemplates||[]){ const {id,...x}=t; if(okId(id)){ await Store.save("templates",id,x); n++; } }
       if(d.chequeConfig&&S.mode==="cloud"){ try{ await DB.doc("config/main").set(d.chequeConfig); }catch(e){} }
       if(d.settings&&S.isPlatformAdmin){ const st=deepMerge(S.settings,d.settings); delete st.users; await Store.saveSettings(st); }

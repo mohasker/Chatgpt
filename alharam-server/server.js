@@ -103,7 +103,7 @@ function exportAll(withUsers) {
   const counters = {}; for (const r of q.col.all('counters')) counters[r.id] = JSON.parse(r.data);
   const meta = {}; for (const r of q.col.all('meta')) meta[r.id] = JSON.parse(r.data);
   const out = { app: 'alharam-invoices', version: 3, appVersion: 'V.1.0.0', exportedAt: nowIso(), settings, counters, meta,
-    customers: col('customers'), invoices: col('invoices'), cheques: col('cheques'), chequeTemplates: col('templates'),
+    customers: col('customers'), invoices: col('invoices'), lpos: col('lpos'), cheques: col('cheques'), chequeTemplates: col('templates'),
     chequeConfig: readDoc('config', 'main') };
   out.users = col('users').map(u => { if (!withUsers) { delete u.hash; delete u.salt; } return u; });
   out.counts = { invoices: out.invoices.length, customers: out.customers.length, cheques: out.cheques.length, chequeTemplates: out.chequeTemplates.length };
@@ -126,7 +126,7 @@ setInterval(() => { const h = (new Date().getUTCHours() + TZ_OFFSET_H) % 24; if 
 
 /* ---------------- http helpers ---------------- */
 const ID_RE = /^[A-Za-z0-9_\-.~:@+]{1,200}$/;
-const COLS = new Set(['invoices', 'customers', 'settings', 'counters', 'users', 'audit', 'meta', 'cheques', 'templates', 'config']);
+const COLS = new Set(['lpos', 'invoices', 'customers', 'settings', 'counters', 'users', 'audit', 'meta', 'cheques', 'templates', 'config']);
 function send(res, code, obj, headers) { const b = JSON.stringify(obj); res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...(headers || {}) }); res.end(b); }
 const err = (res, code, c, message) => send(res, code, { code: c, message });
 function body(req, max) {
@@ -167,6 +167,27 @@ async function api(req, res, url, s) {
     cookie(res, makeToken(user.u, user.role, days), b.remember ? days : null, secure);
     writeDoc('audit', 'a' + Date.now().toString(36) + crypto.randomBytes(3).toString('hex'), { at: nowIso(), u: user.u, role: user.role, action: 'تسجيل دخول', ref: user.u, detail: ip }, user.u);
     return send(res, 200, { u: user.u, name: user.name || user.u, role: user.role, mustChange: !!user.mustChange });
+  }
+  /* Mailbox intake: a scheduled job (n8n) posts an email that contains an LPO; it becomes a "new" purchase order
+     to review. Protected by INTAKE_TOKEN; the same email (messageId) is never added twice. */
+  if (p === '/api/intake/lpo' && m === 'POST') {
+    const tok = process.env.INTAKE_TOKEN || '';
+    const got = String(req.headers['x-intake-token'] || '');
+    if (!tok || got.length !== tok.length || !crypto.timingSafeEqual(Buffer.from(got), Buffer.from(tok))) return err(res, 401, 'unauthenticated', 'bad token');
+    const b = await json(req); const msgId = String(b.messageId || '').slice(0, 300);
+    if (msgId && q.col.all('lpos').some(r => JSON.parse(r.data).email?.messageId === msgId)) return send(res, 200, { duplicate: true });
+    const EXT = { 'application/pdf': '.pdf', 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp' }; const atts = [];
+    for (const f of (Array.isArray(b.files) ? b.files : []).slice(0, 6)) {
+      const type = String(f.type || '').toLowerCase(); if (!EXT[type] || !f.base64) continue;
+      const buf = Buffer.from(String(f.base64), 'base64'); if (!buf.length || buf.length > 20 * 1024 * 1024) continue;
+      const id = crypto.randomBytes(16).toString('hex') + EXT[type]; fs.writeFileSync(path.join(DATA, 'assets', id), buf);
+      atts.push({ id, url: '/_blob/' + id, name: String(f.name || 'file').slice(0, 200), type, size: buf.length, at: nowIso(), by: 'email', source: 'من البريد' });
+    }
+    const id = 'lpo-' + Date.now().toString(36) + crypto.randomBytes(3).toString('hex');
+    const rec = { status: 'new', source: 'email', no: String(b.lpoNo || '').slice(0, 80), customerName: '', lines: [], attachments: atts, date: '',
+      email: { from: String(b.from || '').slice(0, 200), subject: String(b.subject || '').slice(0, 300), date: String(b.date || ''), messageId: msgId, text: String(b.text || '').slice(0, 5000) },
+      receivedAt: nowIso(), createdAt: nowIso(), createdBy: 'email', history: [{ at: nowIso(), by: 'email', action: 'وصل من البريد: ' + String(b.subject || '').slice(0, 120) }] };
+    writeDoc('lpos', id, rec, 'email'); return send(res, 200, { id, attachments: atts.length });
   }
   if (p === '/api/logout' && m === 'POST') { cookie(res, '', 0, secure); return send(res, 200, { ok: true }); }
   if (!s) return err(res, 401, 'unauthenticated', 'سجّل الدخول');
