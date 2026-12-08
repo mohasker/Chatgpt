@@ -138,7 +138,7 @@ function body(req, max) {
 }
 async function json(req) { const b = await body(req, 4 * 1024 * 1024); if (!b.length) return {}; try { return JSON.parse(b.toString('utf8')); } catch (e) { throw Object.assign(new Error('bad json'), { status: 400 }); } }
 const strip = (col, d) => { if (col === 'users') { const x = { ...d }; delete x.hash; delete x.salt; return x; } return d; };
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.css': 'text/css' };
+const MIME = { '.pdf': 'application/pdf', '.gif': 'image/gif', '.webp': 'image/webp', '.csv': 'text/csv; charset=utf-8', '.txt': 'text/plain; charset=utf-8', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.css': 'text/css' };
 function serveFile(res, file, cache) {
   fs.stat(file, (e, st) => {
     if (e || !st.isFile()) return err(res, 404, 'not_found', 'not found');
@@ -207,8 +207,9 @@ async function api(req, res, url, s) {
   mm = p.match(/^\/api\/lease\/([A-Za-z0-9_\-/]+)$/);
   if (mm && m === 'POST') { const b = await json(req); return send(res, 200, { acquired: acquire(mm[1], s.u + ':' + (b.holder || ''), b.ttlMs) }); }
   if (p === '/api/assets' && m === 'POST') {
-    const type = String(req.headers['content-type'] || ''); if (!/^image\/(jpeg|png|webp)$/.test(type)) return err(res, 400, 'invalid_argument', 'image only');
-    const buf = await body(req, 8 * 1024 * 1024); const id = crypto.randomBytes(16).toString('hex') + (type === 'image/png' ? '.png' : type === 'image/webp' ? '.webp' : '.jpg');
+    const EXT = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'image/gif': '.gif', 'application/pdf': '.pdf', 'text/csv': '.csv', 'text/plain': '.txt' };
+    const type = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase(); if (!EXT[type]) return err(res, 400, 'unsupported_type', 'نوع الملف غير مدعوم');
+    const buf = await body(req, 20 * 1024 * 1024); const id = crypto.randomBytes(16).toString('hex') + EXT[type];
     fs.writeFileSync(path.join(DATA, 'assets', id), buf); return send(res, 200, { id, url: '/_blob/' + id, sizeBytes: buf.length, contentType: type });
   }
   if (s.role === 'admin') {
@@ -230,7 +231,7 @@ const server = http.createServer(async (req, res) => {
       if (req.method !== 'GET' && req.headers['x-requested-with'] !== 'alharam') return err(res, 403, 'csrf', 'bad request');
       return await api(req, res, url, readSession(req));
     }
-    let mm = url.pathname.match(/^\/_blob\/([a-f0-9]{32}\.(?:jpg|png|webp))$/);
+    let mm = url.pathname.match(/^\/_blob\/([a-f0-9]{32}\.(?:jpg|png|webp|gif|pdf|csv|txt))$/);
     if (mm) { if (!readSession(req)) return err(res, 401, 'unauthenticated', 'login'); return serveFile(res, path.join(DATA, 'assets', mm[1]), 'private, max-age=31536000, immutable'); }
     if (req.method !== 'GET' && req.method !== 'HEAD') return err(res, 405, 'method', 'method');
     const rel = url.pathname === '/' ? 'index.html' : url.pathname.replace(/^\/+/, '');

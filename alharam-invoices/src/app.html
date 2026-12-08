@@ -150,6 +150,7 @@ input.ltr,textarea.ltr{direction:ltr;text-align:left}
 .ai-card h3{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.ai-card h3 .btn{margin-inline-start:auto}
 .btn.rec{background:#C62828;color:#fff;border-color:#C62828;animation:pulse 1.2s infinite}@keyframes pulse{50%{opacity:.7}}
 table.lines select.unit{width:100%;min-width:64px;padding:6px 4px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:inherit;font:inherit}
+.att-list{display:grid;gap:8px}.att{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:8px;padding:8px}.att img{width:54px;height:54px;object-fit:cover;border-radius:6px}.att-ic{width:54px;height:54px;display:flex;align-items:center;justify-content:center;border-radius:6px;background:var(--gold-soft);font-weight:700;font-size:12px}.att-meta{flex:1;min-width:0;display:flex;flex-direction:column}.att-meta b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:16px;min-width:0}
 .panel h2{font-family:var(--f-display);font-size:15px;margin:0 0 12px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .panel h2 small{font-family:var(--f-body);font-weight:500;color:var(--muted);font-size:12px}
@@ -407,7 +408,7 @@ const DEFAULT_SETTINGS = {
   stampDefault:false,
   fitOnePage:true,
   users:[],
-  auto:{digestOn:false, digestEmail:"", backupOn:true, backupDays:7, teamsChat:"", teamsChatName:"", waAdmin:""},
+  auto:{contractRemindDay:28, digestOn:false, digestEmail:"", backupOn:true, backupDays:7, teamsChat:"", teamsChatName:"", waAdmin:""},
   qb:{itemId:"", itemName:"", terms:30},
   tpl:{
     completionIntro:"This is to certify that {company}, has successfully completed the {typeOfWorks}, ( Ref : {ref} ) Work Order No. {workOrder}, project located at : {location}, as per the agreed upon scope of work and specifications.",
@@ -498,7 +499,7 @@ const S = {
   doc:{lang:"en", style:"detailed", stamp:null},
   meta:{}, ai:{}, chqs:null, qbMonth:""
 };
-let DB=null, USER=null, DL=null, MCP=null, SAMPLE=null, DICT=null;
+let DB=null, USER=null, DL=null, MCP=null, SAMPLE=null, DICT=null, ASSETS=null;
 function allUsers(){ const m={}; for(const u of DEFAULT_USERS) m[u.u]={...u, builtin:true}; for(const [id,u] of Object.entries(S.users||{})) m[id]={...(m[id]||{}), ...u, u:id, builtin:false}; return Object.values(m); }
 const saveUser = (u,data) => Store.save("users", u, data);
 const role = () => S.session?.role || "";
@@ -653,6 +654,7 @@ async function boot(){
     try{ USER = await window.claude.use("user"); }catch(e){ USER=null; }
     try{ DL = await window.claude.use("downloads"); }catch(e){ DL=null; }
     try{ MCP = await window.claude.use("mcp"); }catch(e){ MCP=null; }
+    try{ ASSETS = await window.claude.use("assets"); }catch(e){ ASSETS=null; }
     try{ SAMPLE = await window.claude.use("sample"); }catch(e){ SAMPLE=null; }
     try{ DICT = await window.claude.use("dictation"); }catch(e){ DICT=null; }
     if(USER){
@@ -830,7 +832,7 @@ function shell(content){
   return `<div class="shell ${lsGet("alharam-rail")==="c"?"collapsed":""}">
   <aside class="rail">
     <div class="brand"><img src="${IMG.logo}" alt=""><div><b>الحرم</b><small>نظام الفواتير والمستندات</small><small class="ver">${APP_VERSION}</small></div><button class="iconbtn railtog" data-railtog title="تصغير / تكبير القائمة" aria-label="تصغير القائمة"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button></div>
-    <nav class="nav" aria-label="الأقسام">${items.map(x=>x[0]==="sep"?'<div class="sep"></div>':`<a href="#${x[0]}" title="${x[1]}" class="${navActive(x[0])?"on":""}">${x[2]}<span>${x[1]}</span>${x[0]==="approvals"&&pendingCount()?`<b class="nbadge">${pendingCount()}</b>`:""}${x[0]==="retentions"&&retAlerts()?`<b class="nbadge">${retAlerts()}</b>`:""}</a>`).join("")}</nav>
+    <nav class="nav" aria-label="الأقسام">${items.map(x=>x[0]==="sep"?'<div class="sep"></div>':`<a href="#${x[0]}" title="${x[1]}" class="${navActive(x[0])?"on":""}">${x[2]}<span>${x[1]}</span>${x[0]==="approvals"&&pendingCount()?`<b class="nbadge">${pendingCount()}</b>`:""}${x[0]==="retentions"&&retAlerts()?`<b class="nbadge">${retAlerts()}</b>`:""}${x[0]==="invoices"&&contractReminder()?`<b class="nbadge" title="فواتير عقود شهرية لم تُعتمد">${contractReminder().total}</b>`:""}</a>`).join("")}</nav>
     <div class="rail-foot">
       <div class="who"><span class="av">${esc((s.name||s.u||"?").trim().charAt(0).toUpperCase())}</span><div style="min-width:0;flex:1"><b>${esc(s.name)}</b>${esc(ROLES[s.role]||s.role)}</div><button class="iconbtn" data-mypw title="تغيير كلمة المرور" aria-label="تغيير كلمة المرور">${IC.lock}</button><button class="iconbtn" data-logout title="تسجيل الخروج" aria-label="تسجيل الخروج">${IC.out}</button></div>
       ${connLabel()}${!S.canWrite?'<span>صلاحية عرض فقط على هذه المشاركة</span>':''}
@@ -973,6 +975,7 @@ function viewDashboard(){
     <div class="actions"><select class="i" id="dash-year" aria-label="السنة" style="width:auto">${years().map(y=>`<option ${y===Y?"selected":""}>${y}</option>`).join("")}</select>
     ${can("edit")?`<a class="btn primary" href="#new">${IC.plus}فاتورة جديدة</a>`:""}</div></div>
   <div class="stack">
+  ${contractBanner()}
   ${backupBanner()}
   <div class="kpis">
     <div class="kpi lead"><div class="l">إجمالي الفواتير ${Y}</div><div class="v">${fmt(invoiced)} <small>ر.ق</small></div><div class="s">${acc.length} فاتورة — مقابل ${fmt0(invoicedPrev)} في ${Y-1} ${delta(invoiced,invoicedPrev)}</div></div>
@@ -1104,6 +1107,7 @@ function viewInvoices(special){
    ${can("edit")?`<button class="btn sm" data-bulk="repeat">${IC.copy}تكرار</button>`:""}<button class="btn sm" data-bulk="pack">${IC.pdf}تنزيل الفواتير PDF</button>${isAdmin()&&MCP?`<button class="btn sm" data-bulk="qb">ترحيل إلى QuickBooks</button>`:""}
    ${can("issue")?'<button class="btn sm" data-bulk="approve">اعتماد المحدد</button><button class="btn sm" data-bulk="paid">تسجيل كمدفوعة بالكامل</button>':''}
    <button class="btn sm" data-bulk="clear">إلغاء التحديد</button></div>
+  ${special?"":`<div style="margin-bottom:12px">${contractBanner()}</div>`}
   ${invTable(list,{select:true})}`;
 }
 
@@ -1181,7 +1185,7 @@ function bindRetentions(){
 /* ---------------- management approval ---------------- */
 function viewApprovals(){
   const L=S.invoices.filter(i=>i.status==="pending").sort((a,b)=>String(a.submittedAt||"").localeCompare(String(b.submittedAt||"")));
-  return `<div class="top"><div><h1>بانتظار اعتماد الإدارة</h1><p>فواتير أعدّها المحاسب وأرسلها للاعتماد. عند الاعتماد يُعطى الرقم الرسمي، أو تُعاد للمحاسب مع ملاحظة.</p></div>
+  return `${contractBanner()?`<div style="margin-bottom:12px">${contractBanner()}</div>`:""}<div class="top"><div><h1>بانتظار اعتماد الإدارة</h1><p>فواتير أعدّها المحاسب وأرسلها للاعتماد. عند الاعتماد يُعطى الرقم الرسمي، أو تُعاد للمحاسب مع ملاحظة.</p></div>
    <div class="actions">${L.length?`<button class="btn primary" id="ap-all">${IC.check}اعتماد الكل (${L.length})</button>`:""}</div></div>
    ${L.length?`<div class="tw"><table class="t"><thead><tr><th>المسودة</th><th>النوع</th><th>التاريخ</th><th>العميل</th><th>الموقع / الأعمال</th><th class="n">القيمة</th><th>أرسلها</th><th>الفحص</th><th></th></tr></thead><tbody>
    ${L.map(i=>`<tr class="click" data-open="${esc(i.id)}"><td class="code">${esc(dispNo(i))}</td><td>${KIND[i.kind]}</td><td class="num">${dmy(i.date)}</td><td><bdi>${esc(i.customerName)}</bdi></td><td class="muted">${esc([i.site,i.typeOfWorks].filter(Boolean).join(" — ")||i.purpose||"")}</td><td class="n">${fmt(calc(i).total)}</td><td>${esc(i.submittedBy||"")}<div class="hint">${i.submittedAt?new Date(i.submittedAt).toLocaleString("en-GB"):""}</div></td><td>${checkBadge(i)}</td>
@@ -1190,6 +1194,7 @@ function viewApprovals(){
 }
 function returnModal(i){ confirmBox(`إعادة ${dispNo(i)} للمحاسب كمسودة؟ ستظهر له ملاحظتك.`,"إعادة للمحاسب",async note=>{ await patchInvoice(i.id,{status:"draft",returnNote:note,returnedBy:actor(),returnedAt:new Date().toISOString()},"إعادة للمحاسب — "+note); toast("تمت الإعادة"); },false,true); }
 function bindApprovals(){
+  bindContractBanner();
   $$("[data-ap]").forEach(b=>b.onclick=e=>{ e.stopPropagation(); const i=invById(b.dataset.ap); const w=checkInvoice(i).filter(x=>x.lvl!=="info"); confirmBox(`اعتماد ${KIND[i.kind]} للعميل ${i.customerName} بقيمة ${fmt(calc(i).total)}؟`+(w.length?`\n\nملاحظات الفحص:\n`+w.map(x=>"• "+x.msg).join("\n"):""),"اعتماد",async()=>{ await issueExisting(i); }); });
   $$("[data-ret]").forEach(b=>b.onclick=e=>{ e.stopPropagation(); returnModal(invById(b.dataset.ret)); });
   const all=$("#ap-all"); if(all) all.onclick=()=>{ const L=S.invoices.filter(i=>i.status==="pending"); confirmBox(`اعتماد ${L.length} فاتورة وإعطاؤها أرقاماً رسمية؟`,"اعتماد الكل",async()=>{ for(const i of L) await issueExisting(invById(i.id),true); toast(`تم اعتماد ${L.length} فاتورة`); }); };
@@ -1258,6 +1263,7 @@ function viewEditor(id, kind){
     </div>
     ${dl("dl-tow","typeOfWorks")}${dl("dl-ref","ref")}${dl("dl-loc","location")}${dl("dl-site","site")}
   </div>`}
+  ${(e.attachments||[]).length?`<div class="panel"><h2>المستندات المؤيدة المرفقة <small>تُحفظ مع الفاتورة</small></h2>${e.attachments.map(a=>`<div class="hint">📎 <bdi>${esc(a.name)}</bdi> — ${esc(a.source||"")}</div>`).join("")}</div>`:""}
   <div class="panel"><h2>الطباعة والملاحظات</h2>
     <div class="actions" style="gap:18px"><label class="chk"><input type="checkbox" id="e-stamp" ${e.stamp?"checked":""}>طباعة المستندات بالختم والتوقيع افتراضياً</label>
     ${isSp?"":`<label class="chk">كتاب التغطية:<select class="i" id="e-cov" style="width:auto"><option value="detailed" ${e.coverStyle!=="short"?"selected":""}>مفصل مع قائمة المرفقات</option><option value="short" ${e.coverStyle==="short"?"selected":""}>خطاب مختصر</option></select></label>`}</div>
@@ -1406,7 +1412,7 @@ function shiftMonthText(txt, fromISO, toISO){
   s=s.replace(new RegExp("(^|\\D)"+pad(fm)+"([/-])"+fy+"(?!\\d)","g"),"$1"+pad(tm)+"$2"+ty);
   return s;
 }
-const REPEAT_DROP=["id","no","snap","docNos","issuedAt","issuedBy","imported","reviewed","reviewedAt","reviewedBy","sheet","cancelReason","cancelledAt","cancelledBy","convertedTo","fromProforma","createdAt","createdBy","updatedAt","updatedBy","transferredDate","transferRef","transferAmount"];
+const REPEAT_DROP=["attachments","id","no","snap","docNos","issuedAt","issuedBy","imported","reviewed","reviewedAt","reviewedBy","sheet","cancelReason","cancelledAt","cancelledBy","convertedTo","fromProforma","createdAt","createdBy","updatedAt","updatedBy","transferredDate","transferRef","transferAmount"];
 function repeatDraft(i, newDate, shift){
   const n=clone(i); for(const k of REPEAT_DROP) delete n[k];
   const sh=t=>shift?shiftMonthText(t,i.date,newDate):t;
@@ -1515,7 +1521,7 @@ function viewInvoice(id){
       <dt>تاريخ الاستحقاق</dt><dd>${dmy(r.due)} ${r.rel?"":r.left>=0?`<span class="hint">(بعد ${r.left} يوماً)</span>`:`<span class="hint" style="color:var(--bad)">(منذ ${-r.left} يوماً)</span>`}</dd>
       ${r.rel?`<dt>التحصيل</dt><dd>${fmt(r.rel.amount)} ر.ق بتاريخ ${dmy(r.rel.releasedAt)} ${r.rel.ref?"— "+esc(r.rel.ref):""} <span class="hint">(${esc(r.rel.by||"")})</span></dd>`:""}</dl>
       <div class="actions" style="margin-top:10px">${!r.rel&&can("pay")?`<button class="btn sm primary" id="ret-collect">تسجيل تحصيل المحتجزات</button>`:""}${r.rel&&isAdmin()?`<button class="btn sm" id="ret-undo">إلغاء تسجيل التحصيل</button>`:""}</div></div>`; })()}
-    ${creditsPanel(i)}${contractPanel(i)}${qbPanel(i)}
+    ${attachmentsPanel(i)}${creditsPanel(i)}${contractPanel(i)}${qbPanel(i)}
     <div class="panel"><h2>سجل العمليات</h2>${(i.history||[]).slice().reverse().map(h=>`<div class="hint">${esc(h.action)} — ${new Date(h.at).toLocaleString("en-GB")} ${h.by?"— "+esc(h.by):""}</div>`).join("")||'<p class="hint">—</p>'}
       <div class="actions" style="margin-top:10px">
       ${(draft||pending)&&can("edit")?`<button class="btn sm danger" id="del-draft">${IC.trash}حذف المسودة</button>`:''}
@@ -2281,7 +2287,9 @@ function smartEntryModal(){
         if(!text&&!att.text&&!att.images.length){ throw new Error(att.notes.join(" — ")||"لم يُقرأ شيء من الملف"); }
         const d=await SAMPLE.json(smartPrompt(text,att.images.length>0,att.text),{signal:ctl.signal,...(att.images.length?{images:att.images}:{})});
         const warns=[...att.notes,...applySmart(d,$("#ai-rep",bg).checked)];
-        if(files.length) ED.notes=[ED.notes,"مصدر الإدخال: "+files.map(f=>f.name).join("، ")].filter(Boolean).join("\n");
+        if(files.length){ ED.notes=[ED.notes,"مصدر الإدخال: "+files.map(f=>f.name).join("، ")].filter(Boolean).join("\n");
+          say("جارٍ حفظ الملف مع الفاتورة كمستند مؤيد…"); const st=await storeAttachments(files,"مصدر الفاتورة (إدخال ذكي)");
+          ED.attachments=[...(ED.attachments||[]),...st.out]; st.skipped.forEach(x=>warns.push("لم يُحفظ الملف كمرفق: "+x)); if(st.out.length) warns.push(`حُفظ ${st.out.length} ملف مع الفاتورة كمستند مؤيد — يظهر في صفحة الفاتورة بعد الحفظ.`); }
         await audit("إدخال ذكي لمسودة", ED._id?dispNo(ED):"جديدة", (files.length?"ملف: "+files.map(f=>f.name).join("، ")+" ":"")+(text?"نص/صوت":""));
         bg.remove(); stopDictation(); render(); updateTotals();
         toast("تمت تعبئة المسودة — راجع البيانات ثم احفظ");
@@ -2426,7 +2434,7 @@ function contractPanel(i){
 function contractModal(i){
   const c=i.contract||{};
   modal(`<h3>العقد الشهري — <span class="code">${esc(dispNo(i))}</span></h3>
-   <div class="grid g2"><label class="f">يوم إنشاء المسودة من كل شهر<input class="i ltr" id="ct-day" inputmode="numeric" value="${esc(c.day||+String(i.date).slice(8,10)||1)}"></label>
+   <div class="grid g2"><label class="f">يوم إنشاء المسودة من كل شهر<input class="i ltr" id="ct-day" inputmode="numeric" value="${esc(c.day||28)}"></label>
    <label class="f">ينتهي العقد بعد شهر (اختياري)<input type="month" class="i" id="ct-until" value="${esc(c.until||"")}"></label></div>
    <label class="chk" style="margin-top:10px"><input type="checkbox" id="ct-shift" ${c.shift===false?"":"checked"}>تحديث اسم الشهر في وصف البنود تلقائياً</label>
    <label class="f" style="margin-top:10px">أول شهر تُنشأ له مسودة تلقائية<input type="month" class="i" id="ct-first" value="${esc(addYm(c.lastMonth||(addYm(ym(i.date),1)<ym(todayISO())?addYm(ym(todayISO()),-1):ym(i.date)),1))}"></label>
@@ -2449,6 +2457,7 @@ function alertsList(){
   S.invoices.map(i=>({i,r:retInfo(i)})).filter(x=>x.r&&(x.r.status==="expired"||x.r.status==="due")).forEach(({i,r})=>A.push({k:"ret",lvl:r.status==="expired"?"bad":"warn",t:`محتجزات ${fmt(r.amount)} ر.ق — ${i.customerName} (${dispNo(i)}) ${r.status==="expired"?"انتهت مدتها في "+dmy(r.due):"تستحق في "+dmy(r.due)}`,href:"#inv-"+i.id}));
   (S.chqs||[]).filter(c=>["written","delivered"].includes(c.status)&&c.dueDate&&daysUntil(c.dueDate)<=7).sort((a,b)=>a.dueDate<b.dueDate?-1:1).forEach(c=>{ const d=daysUntil(c.dueDate); A.push({k:"chq",lvl:d<=0?"bad":"warn",t:`شيك ${c.no||""} — ${c.payee||""} بمبلغ ${fmt(c.amount)} ر.ق ${d<0?"متأخر "+(-d)+" يوم":d===0?"يستحق اليوم":"يستحق بعد "+d+" يوم"} (${dmy(c.dueDate)})`,href:"#cheques"}); });
   const pend=S.invoices.filter(i=>i.status==="pending"); if(pend.length) A.push({k:"ap",lvl:"warn",t:`${pend.length} فاتورة بانتظار اعتمادك بقيمة ${fmt(pend.reduce((s,i)=>s+calc(i).total,0))} ر.ق`,href:"#approvals"});
+  const CR=contractReminder(); if(CR) A.push({k:"ctm",lvl:CR.overdue.length?"bad":"warn",t:`فواتير العقود الشهرية: ${CR.total} لم تُعتمد بعد (${MONTH_AR(CR.month)}${CR.overdue.length?" + متأخرة من الشهر السابق":""})`,href:"#invoices"});
   const auto=S.invoices.filter(i=>i.autoGenerated&&i.status==="draft"); if(auto.length) A.push({k:"ct",lvl:"info",t:`${auto.length} مسودة من العقود الشهرية تنتظر المراجعة`,href:"#invoices"});
   const old=S.invoices.filter(i=>i.status==="draft"&&!i.autoGenerated&&i.createdAt&&(Date.now()-new Date(i.createdAt))>7*864e5); if(old.length) A.push({k:"dr",lvl:"info",t:`${old.length} مسودة عمرها أكثر من أسبوع`,href:"#invoices"});
   return A;
@@ -2643,6 +2652,8 @@ function viewAutomation(){
       <div class="actions"><button class="btn" id="au-send" ${MCP?"":"disabled"}>إرسال الملخص الآن (Gmail)</button></div></div>
     <p class="hint">${m.digestAt?"آخر إرسال: "+new Date(m.digestAt).toLocaleString("en-GB"):"لم يُرسل ملخص بعد."}</p></div>
   <div class="panel"><h2>العقود الشهرية <small>مسودات تلقائية كل شهر — تُفعَّل من صفحة أي فاتورة</small><button class="btn sm" id="ct-run">إنشاء المستحق الآن</button></h2>
+    <div class="grid g3" style="align-items:end;margin-bottom:10px"><label class="f">يوم بدء التذكير بفواتير العقود كل شهر<input class="i ltr" id="au-ctday" inputmode="numeric" value="${esc(remindDay())}" ${ro?"disabled":""}></label><span class="hint">يظهر التذكير على لوحة التحكم والفواتير والاعتماد من هذا اليوم حتى تُعتمد كل فواتير الشهر.</span><span></span></div>
+    ${(()=>{ const sg=contractSuggestions(); return sg.length?`<div class="banner info" style="display:block;margin:0 0 10px"><b>فواتير تتكرر شهرياً ولم تُفعَّل كعقود (${sg.length}):</b><ul style="margin:6px 0 0;padding-inline-start:18px;line-height:1.9">${sg.map(i=>`<li><bdi>${esc(i.customerName)}</bdi> — ${esc(i.site||i.typeOfWorks||"")} <a class="btn sm" href="#inv-${esc(i.id)}">فتح وتفعيل كعقد شهري</a></li>`).join("")}</ul></div>`:""; })()}
     ${roots.length?`<div class="tw"><table class="t"><thead><tr><th>الفاتورة الأصل</th><th>العميل</th><th>الموقع / الأعمال</th><th class="n">القيمة</th><th>اليوم</th><th>آخر شهر</th><th>القادم</th><th>مسودات تنتظر</th></tr></thead><tbody>
     ${roots.map(r=>{ const ch=contractChain(r), last=ch[ch.length-1]||r, nx=addYm(r.contract.lastMonth||ym(r.date),1); return `<tr class="click" data-open="${esc(r.id)}"><td class="code">${esc(dispNo(r))}</td><td><bdi>${esc(r.customerName)}</bdi></td><td class="muted">${esc([r.site,r.typeOfWorks].filter(Boolean).join(" — "))}</td><td class="n">${fmt(calc(last).total)}</td><td>${r.contract.day||1}</td><td class="num">${esc(r.contract.lastMonth||"")}</td><td class="num">${r.contract.until&&nx>r.contract.until?"انتهى":esc(contractDate(nx,r.contract.day))}</td><td>${ch.filter(x=>x.status==="draft").length}</td></tr>`; }).join("")}</tbody></table></div>`:'<p class="hint">لا توجد عقود شهرية مفعّلة. افتح فاتورة عقد شهري واضغط "تفعيل كعقد شهري".</p>'}</div>
   <div class="panel"><h2>QuickBooks <small>شيت شهري للرفع + ترحيل مباشر لكل فاتورة</small></h2>
@@ -2673,7 +2684,7 @@ async function saveAutoSettings(patchAuto, patchQb){
 function bindAutomation(){
   const v=id=>$("#"+id); bindBackupButtons();
   const qm=v("qb-m"); if(qm) qm.onchange=()=>{ S.qbMonth=qm.value||ym(todayISO()); render(); };
-  const sv=v("au-save"); if(sv) sv.onclick=async()=>{ try{ await saveAutoSettings({digestEmail:v("au-mail").value.trim(),digestOn:v("au-dig").checked,backupOn:v("au-bk").checked,backupDays:Math.max(1,parseInt(v("au-bkd").value,10)||7),waAdmin:v("au-wa").value.trim()},{terms:Math.max(0,parseInt(v("qb-terms").value,10)||30)}); await audit("تعديل إعدادات الأتمتة",""); toast("تم الحفظ"); render(); }catch(e){ toast("تعذر الحفظ — تحتاج صلاحية محرر"); } };
+  const sv=v("au-save"); if(sv) sv.onclick=async()=>{ try{ await saveAutoSettings({contractRemindDay:Math.min(28,Math.max(1,parseInt(v("au-ctday").value,10)||28)),digestEmail:v("au-mail").value.trim(),digestOn:v("au-dig").checked,backupOn:v("au-bk").checked,backupDays:Math.max(1,parseInt(v("au-bkd").value,10)||7),waAdmin:v("au-wa").value.trim()},{terms:Math.max(0,parseInt(v("qb-terms").value,10)||30)}); await audit("تعديل إعدادات الأتمتة",""); toast("تم الحفظ"); render(); }catch(e){ toast("تعذر الحفظ — تحتاج صلاحية محرر"); } };
   const sd=v("au-send"); if(sd) sd.onclick=async()=>{ sd.disabled=true; try{ await sendDigest(true); render(); }catch(e){ toast("تعذر الإرسال: "+mcpErr(e)); } sd.disabled=false; };
   const bk=v("au-bknow"); if(bk) bk.onclick=async()=>{ bk.disabled=true; toast("جارٍ رفع النسخة إلى Google Drive…"); try{ await driveBackup(true); render(); }catch(e){ toast("تعذر النسخ: "+mcpErr(e)); } bk.disabled=false; };
   const cr=v("ct-run"); if(cr) cr.onclick=async()=>{ cr.disabled=true; try{ await runContracts(true); }catch(e){ toast("تعذر: "+(e.message||e)); } cr.disabled=false; render(); };
@@ -2792,6 +2803,108 @@ function docCredit(i, o){
    ${signBlock(i, o.stamp)}${footer(i)}</div>`;
 }
 
+
+/* ---------------- monthly contracts: reminder from day 28 until the month's invoices are issued ----------------
+   For each active monthly contract the invoice of the current month must exist and be approved. From the reminder
+   day (default 28) the system shows what is missing on the dashboard, the invoices list and the approvals page,
+   and keeps showing a previous month that was never completed. */
+const remindDay = () => Math.min(28,Math.max(1,Number((S.settings.auto||{}).contractRemindDay)||28));
+const MONTH_AR = m => { const [y,mo]=m.split("-").map(Number); return MONTHS_AR[mo-1]+" "+y; };
+function contractMonthRows(month){
+  return contractRoots().filter(r=>month>=ym(r.date) && (!r.contract.until||month<=r.contract.until)).map(r=>{
+    const inv=contractChain(r).find(x=>ym(x.date)===month); const st=!inv?"missing":inv.status==="issued"?"done":inv.status;
+    return {r,inv,st,month};
+  });
+}
+function contractReminder(){
+  if(!contractRoots().length) return null;
+  const t=todayISO(), m=ym(t), d=+t.slice(8,10), prev=addYm(m,-1);
+  const overdue=contractMonthRows(prev).filter(x=>x.st!=="done");
+  const cur=d>=remindDay()?contractMonthRows(m):[];
+  const open=cur.filter(x=>x.st!=="done");
+  if(!open.length&&!overdue.length) return null;
+  return {month:m, cur, open, overdue, total:open.length+overdue.length};
+}
+const CT_ST={missing:["لم تُنشأ","cancelled"],draft:["مسودة","draft"],pending:["بانتظار الاعتماد","pending"]};
+function contractBanner(){
+  const R=contractReminder(); if(!R) return "";
+  const row=x=>{ const [l,c]=CT_ST[x.st]||[x.st,""]; const href=x.inv?"#inv-"+x.inv.id:"#inv-"+x.r.id;
+    return `<li><a href="${href}" style="color:inherit"><bdi>${esc(x.r.customerName)}</bdi>${x.r.site?" — "+esc(x.r.site):x.r.typeOfWorks?" — "+esc(x.r.typeOfWorks):""}</a> <span class="chip ${c}">${l}</span>${x.month!==R.month?` <span class="hint">(${MONTH_AR(x.month)})</span>`:""}</li>`; };
+  const done=R.cur.length-R.open.length;
+  return `<div class="banner" style="margin:0;display:block;border-inline-start:4px solid var(--c-line)">
+    <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center"><b>📅 فواتير العقود الشهرية${R.cur.length?` — ${MONTH_AR(R.month)}: اعتُمد ${done} من ${R.cur.length}`:""}${R.overdue.length?` · متأخرة من ${MONTH_AR(addYm(R.month,-1))}: ${R.overdue.length}`:""}</b>
+    <span class="actions">${can("edit")&&[...R.open,...R.overdue].some(x=>x.st==="missing")?`<button class="btn sm primary" data-ctmake>إنشاء المسودات الناقصة</button>`:""}${can("issue")&&[...R.open,...R.overdue].some(x=>x.st==="pending"||x.st==="draft")?`<a class="btn sm" href="#approvals">الاعتماد</a>`:""}</span></div>
+    <ul style="margin:8px 0 0;padding-inline-start:18px;line-height:1.9">${[...R.overdue,...R.open].map(row).join("")}</ul>
+    <div class="hint" style="margin-top:4px">يظهر هذا التذكير من يوم ${remindDay()} كل شهر حتى تُعتمد كل فواتير العقود الشهرية.</div></div>`;
+}
+async function makeContractDraft(root, m){
+  const chain=contractChain(root); if(chain.some(x=>ym(x.date)===m)) return null;
+  const src=chain[chain.length-1]||root, d=contractDate(m,root.contract.day);
+  const n=repeatDraft(src,d,root.contract.shift!==false); const now=new Date().toISOString();
+  const data=buildRecord(n); Object.assign(data,{status:"draft",contractRoot:root.id,autoGenerated:true,createdAt:now,createdBy:actor()||"auto",updatedAt:now,updatedBy:actor()||"auto",history:[{at:now,by:actor()||"auto",action:"مسودة من العقد الشهري ("+m+")"}]});
+  delete data.contract; const id=uid("inv"); await Store.save("invoices",id,data);
+  const fresh=invById(root.id)||root; if(!fresh.contract.lastMonth||fresh.contract.lastMonth<m) await patchInvoice(root.id,{contract:{...fresh.contract,lastMonth:m}},"العقد الشهري: آخر شهر "+m);
+  return id;
+}
+async function makeMissingContractDrafts(){
+  const R=contractReminder(); if(!R) return 0; let n=0;
+  for(const x of [...R.overdue,...R.open]) if(x.st==="missing"){ if(await makeContractDraft(invById(x.r.id)||x.r,x.month)) n++; }
+  if(n) await audit("مسودات العقود الشهرية (من التذكير)", R.month, n+" مسودة");
+  toast(n?`أُنشئت ${n} مسودة — راجعها ثم أرسلها للاعتماد`:"لا توجد مسودات ناقصة"); render(); return n;
+}
+function bindContractBanner(){ $$("[data-ctmake]").forEach(b=>b.onclick=async()=>{ b.disabled=true; try{ await makeMissingContractDrafts(); }catch(e){ toast("تعذر: "+(e.message||e)); b.disabled=false; } }); }
+/* invoices that look like monthly contracts (same customer + site + works in each of the last 3 months) */
+function contractSuggestions(){
+  const roots=new Set(contractRoots().map(r=>r.id)), inChain=new Set(S.invoices.filter(i=>i.contractRoot).map(i=>i.contractRoot));
+  const g={}; S.invoices.filter(i=>i.kind==="invoice"&&i.status!=="cancelled"&&(i.site||i.typeOfWorks)).forEach(i=>{ const k=[i.customerId,i.site||"",i.typeOfWorks||""].join("|"); (g[k]=g[k]||[]).push(i); });
+  const m0=ym(todayISO()), want=[addYm(m0,-1),addYm(m0,-2),addYm(m0,-3)];
+  return Object.values(g).filter(L=>{ const ms=new Set(L.map(i=>ym(i.date))); return want.filter(m=>ms.has(m)).length>=3 || (ms.has(m0)&&want.filter(m=>ms.has(m)).length>=2); })
+    .map(L=>L.sort((a,b)=>(b.date||"").localeCompare(a.date||""))[0]).filter(i=>!roots.has(i.id)&&!inChain.has(i.id)&&!L_hasRoot(i,roots));
+  function L_hasRoot(i,rs){ return contractRoots().some(r=>r.customerId===i.customerId&&(r.site||"")===(i.site||"")&&(r.typeOfWorks||"")===(i.typeOfWorks||"")); }
+}
+
+/* ---------------- supporting documents (LPO, statements, approvals) attached to an invoice ----------------
+   Stored as artifact assets (server: /api/assets); the invoice keeps {id,url,name,type,size,at,by,source}. */
+const ATT_TYPES = {"application/pdf":"PDF","image/png":"صورة","image/jpeg":"صورة","image/webp":"صورة","image/gif":"صورة","text/csv":"CSV","text/plain":"نص"};
+function attType(f){ let t=(f.type||"").toLowerCase(); const n=(f.name||"").toLowerCase();
+  if(!t){ if(n.endsWith(".pdf")) t="application/pdf"; else if(n.endsWith(".csv")) t="text/csv"; else if(n.endsWith(".txt")) t="text/plain"; else if(/\.(jpe?g)$/.test(n)) t="image/jpeg"; else if(n.endsWith(".png")) t="image/png"; }
+  return ATT_TYPES[t]?t:null; }
+async function storeAttachments(files, source){
+  const out=[], skipped=[];
+  if(!ASSETS){ return {out, skipped:files.map(f=>f.name+" (حفظ الملفات غير متاح لهذا المستخدم)")}; }
+  for(const f of files){
+    const t=attType(f); if(!t){ skipped.push(f.name+" (نوع لا يُحفظ — احفظه PDF أو صورة)"); continue; }
+    if(f.size>20*1024*1024){ skipped.push(f.name+" (أكبر من 20MB)"); continue; }
+    try{ const r=await ASSETS.upload(f,{type:t}); out.push({id:r.id,url:r.url||("/_blob/"+r.id),name:f.name||"file",type:t,size:f.size,at:new Date().toISOString(),by:actor(),source:source||""}); }
+    catch(e){ skipped.push(f.name+" ("+(e.code==="too_large"?"كبير جداً":e.code==="unsupported_type"?"نوع غير مدعوم":"تعذر الرفع")+")"); }
+  }
+  return {out, skipped};
+}
+const attUrl = a => a.url || ("/_blob/"+a.id);
+async function downloadAttachment(a){
+  try{ const r=await fetch(attUrl(a)); if(!r.ok) throw new Error(r.status); await saveFile(a.name||"document", await r.blob()); }
+  catch(e){ toast("تعذر تنزيل الملف — قد يكون حُذف"); }
+}
+function attachmentsPanel(i){
+  const L=i.attachments||[], canAdd=!!ASSETS&&can("edit")&&i.status!=="cancelled";
+  if(!L.length&&!canAdd) return "";
+  return `<div class="panel"><h2>المستندات المؤيدة (LPO / بيان / اعتمادات) <small>تُحفظ مع الفاتورة كدليل وإثبات</small>${canAdd?`<label class="btn sm primary">${IC.plus}إرفاق ملف<input type="file" id="att-add" accept=".pdf,application/pdf,image/*,.csv,.txt" multiple hidden></label>`:""}</h2>
+   ${L.length?`<div class="att-list">${L.map((a,k)=>`<div class="att">${/^image\//.test(a.type)?`<img src="${esc(attUrl(a))}" alt="" loading="lazy">`:`<span class="att-ic">${esc(ATT_TYPES[a.type]||"ملف")}</span>`}
+      <div class="att-meta"><b dir="auto">${esc(a.name)}</b><span class="hint">${a.source?esc(a.source)+" — ":""}${a.at?new Date(a.at).toLocaleDateString("en-GB"):""}${a.by?" — "+esc(a.by):""}${a.size?" — "+Math.max(1,Math.round(a.size/1024))+" KB":""}</span></div>
+      <span class="actions"><a class="btn sm" href="${esc(attUrl(a))}" target="_blank" rel="noopener">عرض</a><button class="btn sm" data-attdl="${k}">تنزيل</button>${isAdmin()?`<button class="iconbtn" data-attdel="${k}" title="حذف من الفاتورة" aria-label="حذف">${IC.trash}</button>`:""}</span></div>`).join("")}</div>`
+   :'<p class="hint">لا توجد مستندات مرفقة. ارفع أمر الشراء (LPO) أو بيان الأعمال أو اعتماد العميل ليبقى محفوظاً مع الفاتورة.</p>'}
+   <p class="hint" id="att-res" style="margin:6px 0 0"></p></div>`;
+}
+function bindAttachments(i){
+  const add=$("#att-add"); if(add) add.onchange=async()=>{ const files=[...add.files]; if(!files.length) return; const res=$("#att-res"); res.textContent="جارٍ رفع الملفات…";
+    const {out,skipped}=await storeAttachments(files,"إرفاق يدوي"); const cur=invById(i.id);
+    if(out.length){ await patchInvoice(i.id,{attachments:[...(cur.attachments||[]),...out]},"إرفاق مستند: "+out.map(a=>a.name).join("، ")); await audit("إرفاق مستند مؤيد", dispNo(cur), out.map(a=>a.name).join("، ")); }
+    toast(out.length?`تم حفظ ${out.length} ملف مع الفاتورة`:"لم يُحفظ أي ملف"); if(skipped.length) setTimeout(()=>toast("لم يُحفظ: "+skipped.join("، ")),1800); };
+  $$("[data-attdl]").forEach(b=>b.onclick=()=>downloadAttachment((invById(i.id).attachments||[])[+b.dataset.attdl]));
+  $$("[data-attdel]").forEach(b=>b.onclick=()=>{ const a=(invById(i.id).attachments||[])[+b.dataset.attdel]; confirmBox(`إزالة "${a.name}" من مستندات هذه الفاتورة؟`,"إزالة",async reason=>{
+    const cur=invById(i.id); await patchInvoice(i.id,{attachments:(cur.attachments||[]).filter(x=>x.id!==a.id)},"إزالة مستند مؤيد: "+a.name+" — "+reason); await audit("إزالة مستند مؤيد", dispNo(cur), a.name+" — "+reason); toast("تمت الإزالة"); },true,true); });
+}
+
 /* ---------------- events ---------------- */
 function bind(){
   const r=S.route.name;
@@ -2805,7 +2918,7 @@ function bind(){
     $$("[data-goto-rep]").forEach(a=>a.onclick=()=>{ S.repTab="grouped"; S.rep={...S.rep,group:a.dataset.gotoRep,kind:"accounts"}; });
     $$("[data-goto-bal]").forEach(a=>a.onclick=()=>{ S.repTab="balances"; });
     $$("[data-stmt]").forEach(tr=>tr.onclick=()=>{ if(tr.dataset.stmt) go("statement-"+tr.dataset.stmt); });
-    const as=$("#ai-sum"); if(as) as.onclick=()=>aiSummary(as); bindBackupButtons(); }
+    const as=$("#ai-sum"); if(as) as.onclick=()=>aiSummary(as); bindBackupButtons(); bindContractBanner(); }
   if(r==="invoices"||r==="special") bindList(r==="special");
   if(r==="approvals") bindApprovals();
   if(r==="retentions") bindRetentions();
@@ -2826,6 +2939,7 @@ function liveInput(sel, set){ const el=$(sel); if(!el) return; el.oninput=()=>{ 
 function bindList(special){
   $$("[data-tab]").forEach(b=>b.onclick=()=>{S.list.tab=b.dataset.tab; render();});
   $$("[data-smart]").forEach(a=>a.onclick=()=>{ S.openSmart=true; ED=null; });
+  bindContractBanner();
   liveInput("#f-q",v=>S.list.q=v);
   [["#f-st","status"],["#f-cu","customer"],["#f-from","from"],["#f-to","to"]].forEach(([s,k])=>{ const el=$(s); el.onchange=()=>{ S.list[k]=el.value; render(); }; });
   const upd=()=>{ const b=$("#bulk"); if(b){ b.hidden=!S.selected.size; $("#bulk-n").textContent=S.selected.size+" محددة:"; } };
@@ -2897,6 +3011,7 @@ function bindEditor(){
 function bindInvoice(){
   const i=invById(S.route.arg); if(!i) return;
   if(i.kind==="credit"){ bindCreditNote(i); return; }
+  bindAttachments(i);
   const crn=$("#cr-new"); if(crn) crn.onclick=()=>creditModal(invById(i.id));
   const err=e=>toast("تعذر: "+(e.message||e.code||e));
   $$("[data-pdf]").forEach(b=>b.onclick=()=>outputDoc(b.dataset.pdf,i.id,"pdf").then(()=>render()).catch(err));
