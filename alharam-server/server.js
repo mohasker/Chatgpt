@@ -103,7 +103,7 @@ function exportAll(withUsers) {
   const counters = {}; for (const r of q.col.all('counters')) counters[r.id] = JSON.parse(r.data);
   const meta = {}; for (const r of q.col.all('meta')) meta[r.id] = JSON.parse(r.data);
   const out = { app: 'alharam-invoices', version: 3, appVersion: 'V.1.0.0', exportedAt: nowIso(), settings, counters, meta,
-    customers: col('customers'), invoices: col('invoices'), lpos: col('lpos'), cheques: col('cheques'), chequeTemplates: col('templates'),
+    customers: col('customers'), invoices: col('invoices'), lpos: col('lpos'), vouchers: col('vouchers'), bankstmts: col('bankstmts'), cheques: col('cheques'), chequeTemplates: col('templates'),
     chequeConfig: readDoc('config', 'main') };
   out.users = col('users').map(u => { if (!withUsers) { delete u.hash; delete u.salt; } return u; });
   out.counts = { invoices: out.invoices.length, customers: out.customers.length, cheques: out.cheques.length, chequeTemplates: out.chequeTemplates.length };
@@ -126,7 +126,7 @@ setInterval(() => { const h = (new Date().getUTCHours() + TZ_OFFSET_H) % 24; if 
 
 /* ---------------- http helpers ---------------- */
 const ID_RE = /^[A-Za-z0-9_\-.~:@+]{1,200}$/;
-const COLS = new Set(['lpos', 'invoices', 'customers', 'settings', 'counters', 'users', 'audit', 'meta', 'cheques', 'templates', 'config']);
+const COLS = new Set(['vouchers', 'bankstmts', 'lpos', 'invoices', 'customers', 'settings', 'counters', 'users', 'audit', 'meta', 'cheques', 'templates', 'config']);
 function send(res, code, obj, headers) { const b = JSON.stringify(obj); res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...(headers || {}) }); res.end(b); }
 const err = (res, code, c, message) => send(res, code, { code: c, message });
 function body(req, max) {
@@ -188,6 +188,26 @@ async function api(req, res, url, s) {
       email: { from: String(b.from || '').slice(0, 200), subject: String(b.subject || '').slice(0, 300), date: String(b.date || ''), messageId: msgId, text: String(b.text || '').slice(0, 5000) },
       receivedAt: nowIso(), createdAt: nowIso(), createdBy: 'email', history: [{ at: nowIso(), by: 'email', action: 'وصل من البريد: ' + String(b.subject || '').slice(0, 120) }] };
     writeDoc('lpos', id, rec, 'email'); return send(res, 200, { id, attachments: atts.length });
+  }
+  /* Service endpoints for scheduled jobs (QuickBooks posting queue, dashboard summary). Protected by SVC_TOKEN. */
+  if (p.startsWith('/api/svc/')) {
+    const tok = process.env.SVC_TOKEN || '';
+    const got = String(req.headers['x-svc-token'] || '');
+    if (!tok || got.length !== tok.length || !crypto.timingSafeEqual(Buffer.from(got), Buffer.from(tok))) return err(res, 401, 'unauthenticated', 'bad token');
+    if (p === '/api/svc/qb-queue' && m === 'GET') {
+      const L = q.col.all('vouchers').map(r => ({ ...JSON.parse(r.data), id: r.id })).filter(v => v.status === 'approved' && !(v.qb && v.qb.id))
+        .map(v => ({ id: v.id, no: v.no, type: v.type, date: v.date, amount: v.amount, party: v.party, desc: v.desc, ref: v.ref, method: v.method, fund: v.fund, accountId: v.accountId, accountName: v.accountName }));
+      const settings = readDoc('settings', 'main') || {}; return send(res, 200, { funds: (settings.qb || {}).funds || { bank: '16', cash: '15' }, vouchers: L });
+    }
+    if (p === '/api/svc/qb-mark' && m === 'POST') {
+      const b = await json(req); const v = readDoc('vouchers', String(b.id || '')); if (!v) return err(res, 404, 'not_found', 'voucher');
+      if (v.qb && v.qb.id) return send(res, 200, { already: true, qb: v.qb });
+      const qb = { id: String(b.qbId || '').slice(0, 40), type: String(b.qbType || '').slice(0, 30), at: nowIso(), by: 'quickbooks-sync' }; if (!qb.id) return err(res, 400, 'invalid_argument', 'qbId');
+      const rec = { ...v, qb, history: [...(v.history || []), { at: nowIso(), by: 'quickbooks-sync', action: 'ترحيل إلى QuickBooks' }].slice(-40) };
+      writeDoc('vouchers', String(b.id), rec, 'quickbooks-sync'); return send(res, 200, { ok: true });
+    }
+    if (p === '/api/svc/summary' && m === 'GET') return send(res, 200, readDoc('meta', 'dashboard') || {});
+    return err(res, 404, 'not_found', 'unknown endpoint');
   }
   if (p === '/api/logout' && m === 'POST') { cookie(res, '', 0, secure); return send(res, 200, { ok: true }); }
   if (!s) return err(res, 401, 'unauthenticated', 'سجّل الدخول');

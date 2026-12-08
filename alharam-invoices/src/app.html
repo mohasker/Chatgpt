@@ -395,7 +395,7 @@ const QCOL = ["#0E9A6C","#1F7FC8","#7A4FD1","#C2185B"];
 const CHEQUE_HTML = {{CHEQUE_HTML}};
 const SERIES = {invoice:"INV", proforma:"PRO", special:"CON", credit:"CRN", completion:"WCC", warranty:"WRN", cover:"CVL", delivery:"DN", receipt:"RCV"};
 const DOC_KINDS = ["completion","warranty","cover","delivery"];
-const SERIES_AR = {INV:"الفواتير", PRO:"الفواتير المبدئية", CON:"الفواتير المجمعة", CRN:"الإشعارات الدائنة", WCC:"شهادات الإنجاز", WRN:"شهادات الضمان", CVL:"كتب التغطية", DN:"أذونات التسليم", RCV:"سندات القبض"};
+const SERIES_AR = {INV:"الفواتير", PRO:"الفواتير المبدئية", CON:"الفواتير المجمعة", CRN:"الإشعارات الدائنة", WCC:"شهادات الإنجاز", WRN:"شهادات الضمان", CVL:"كتب التغطية", DN:"أذونات التسليم", RCV:"سندات القبض", RV:"سندات القبض العامة", PV:"سندات الصرف"};
 
 const DEFAULT_SETTINGS = {
   company:{
@@ -404,7 +404,7 @@ const DEFAULT_SETTINGS = {
     web:"www.alharam.qa", email:"Alharam@alharam-qatar.com", phone:"+974 77095000", pobox:"92075", city:"Doha , Qatar"
   },
   bank:{holder:"Al Haram for Maintenance and Agriculture .", name:"THE COMMERCIAL BANK ( P.S.Q.C )", nameAr:"البنك التجاري", account:"4570-352326-001", iban:"QA10 CBQA 0000 0000 4570 3523 2600 1", swift:"CBQAQAQA"},
-  numbering:{prefix:"ALH", start:{INV:1001, PRO:1, CON:1, CRN:1, WCC:1, WRN:1, CVL:1, DN:1, RCV:1}},
+  numbering:{prefix:"ALH", start:{INV:1001, PRO:1, CON:1, CRN:1, WCC:1, WRN:1, CVL:1, DN:1, RCV:1, RV:1, PV:1}},
   stampDefault:false,
   fitOnePage:true,
   users:[],
@@ -441,9 +441,11 @@ const METHODS_EN = {"تحويل بنكي":"Bank Transfer","شيك":"Cheque","ن�
 const MONTHS_EN = ["January","February","March","April","May","June","July","August","September","October","November","December"];
 const MONTHS_AR = ["يناير","فبراير","مارس","أبريل","مايو","يونيو","يوليو","أغسطس","سبتمبر","أكتوبر","نوفمبر","ديسمبر"];
 const DAYS_EN = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
-const ROLES = {admin:"الإدارة (Admin / CEO)", accountant:"محاسب"};
+const ROLES = {admin:"مسؤول النظام (Admin)", manager:"المدير", accountant:"محاسب"};
+/* the manager runs the business (approve, cancel, credit notes, reports, treasury approval) but does not manage users, settings or backups */
+const MANAGER_DENY = new Set(["settings","automation","users","backup"]);
 /* what each role may do; admin may do everything */
-const ACCOUNTANT_CAN = new Set(["lpo","invoices","edit","submit","print","pay","customers","register","send"]);
+const ACCOUNTANT_CAN = new Set(["treasury","lpo","invoices","edit","submit","print","pay","customers","register","send"]);
 /* built-in accounts used until the admin saves their own; both must change the temporary password at first login */
 const DEFAULT_USERS = [{"u": "admin", "name": "CEO", "role": "admin", "salt": "9858c433283d5896dba86956", "hash": "8c3041cfb45193859229bc73925f5e846d8fb4e25acde766c2a6785eb57e9b03", "active": true, "mustChange": true}, {"u": "accountant", "name": "المحاسب", "role": "accountant", "salt": "8c9607a780ba23edea1cad41", "hash": "ce036a645e3f6e8d2dcc2a5154b775b56ce3891d07215f66af03e6fb8460d382", "active": true, "mustChange": true}];
 
@@ -497,14 +499,15 @@ const S = {
   repTab:"register", rep:{from:"",to:"",customer:"",status:"",kind:"accounts",group:"month"},
   reg:{type:"", q:""}, custQ:"",
   doc:{lang:"en", style:"detailed", stamp:null},
-  meta:{}, ai:{}, chqs:null, qbMonth:"", lpos:[], lpoTab:"active"
+  meta:{}, ai:{}, chqs:null, qbMonth:"", lpos:[], lpoTab:"active", vouchers:[], stmts:[]
 };
 let DB=null, USER=null, DL=null, MCP=null, SAMPLE=null, DICT=null, ASSETS=null;
 function allUsers(){ const m={}; for(const u of DEFAULT_USERS) m[u.u]={...u, builtin:true}; for(const [id,u] of Object.entries(S.users||{})) m[id]={...(m[id]||{}), ...u, u:id, builtin:false}; return Object.values(m); }
 const saveUser = (u,data) => Store.save("users", u, data);
 const role = () => S.session?.role || "";
-const isAdmin = () => role()==="admin";
-const can = p => !!S.session && (isAdmin() || ACCOUNTANT_CAN.has(p)) && (S.canWrite || ["invoices","print","register","dashboard","reports","statement","customers","audit","settings"].includes(p));
+const isAdmin = () => role()==="admin" || role()==="manager";
+const isSysAdmin = () => role()==="admin";
+const can = p => !!S.session && !(role()==="manager" && MANAGER_DENY.has(p)) && (isAdmin() || ACCOUNTANT_CAN.has(p)) && (S.canWrite || ["invoices","print","register","dashboard","reports","statement","customers","audit","settings"].includes(p));
 const actor = () => S.session ? S.session.u : "";
 
 /* ---------------- invoice math & status ---------------- */
@@ -570,6 +573,7 @@ const fmtSerial = (series, n) => `${S.settings.numbering.prefix}-${series}-${Str
 function usedNumbers(){
   const out=[];
   for(const i of S.invoices){ if(i.no) out.push(i.no); for(const k of DOC_KINDS) if(i.docNos?.[k]?.no) out.push(i.docNos[k].no); for(const p of i.payments||[]) if(p.rcv?.no) out.push(p.rcv.no); }
+  for(const v of S.vouchers||[]) if(v.no) out.push(v.no);
   return out;
 }
 function maxUsed(series){
@@ -637,7 +641,7 @@ function localLoad(){
   S.invoices=Object.entries(d.invoices||{}).map(([id,v])=>({...v,id}));
   S.customers=Object.entries(d.customers||{}).map(([id,v])=>({...v,id}));
   S.settings=deepMerge(DEFAULT_SETTINGS, d.settings||{});
-  S.counters=d.counters||{}; S.users=d.users||{}; S.meta=d.meta||{}; S.lpos=Object.entries(d.lpos||{}).map(([id,v])=>({...v,id}));
+  S.counters=d.counters||{}; S.users=d.users||{}; S.meta=d.meta||{}; S.lpos=Object.entries(d.lpos||{}).map(([id,v])=>({...v,id})); S.vouchers=Object.entries(d.vouchers||{}).map(([id,v])=>({...v,id})); S.stmts=Object.entries(d.bankstmts||{}).map(([id,v])=>({...v,id}));
   S.loaded={inv:true,cus:true,set:true,users:true};
   sortData(); renderSoon();
 }
@@ -684,6 +688,8 @@ function subscribe(){
     if(!snap.metadata.fromCache) S.loaded.cus=true; done(); sortData(); renderSoon();
   }, ()=>{ S.loaded.cus=true; S.stale=true; render(); });
   DB.collection("users").onSnapshot(snap=>{ const u={}; snap.docs.forEach(d=>u[d.id]=d.data()); S.users=u; if(!snap.metadata.fromCache) S.loaded.users=true; renderSoon(); }, ()=>{ S.loaded.users=true; renderSoon(); });
+  DB.collection("vouchers").onSnapshot(snap=>{ S.vouchers=snap.docs.map(d=>({...d.data(),id:d.id})); renderSoon(); }, ()=>{});
+  DB.collection("bankstmts").onSnapshot(snap=>{ S.stmts=snap.docs.map(d=>({...d.data(),id:d.id})); renderSoon(); }, ()=>{});
   DB.collection("lpos").onSnapshot(snap=>{ S.lpos=snap.docs.map(d=>({...d.data(),id:d.id})); renderSoon(); }, ()=>{});
   DB.collection("meta").onSnapshot(snap=>{ const m={}; snap.docs.forEach(d=>m[d.id]=d.data()); S.meta=m; }, ()=>{});
   DB.collection("counters").onSnapshot(snap=>{ const c={}; snap.docs.forEach(d=>c[d.id]=d.data()); S.counters=c; }, ()=>{});
@@ -749,17 +755,17 @@ const daysUntil = iso => Math.round((new Date(iso+"T00:00:00")-new Date(todayISO
 const RET_AR={held:"محتجزة",due:"تستحق خلال 30 يوماً",expired:"انتهت المدة — للتحصيل",released:"تم التحصيل"};
 const RET_CHIP={held:"issued",due:"pending",expired:"cancelled-red",released:"paid"};
 const retAlerts = () => S.invoices.map(retInfo).filter(r=>r&&(r.status==="due"||r.status==="expired")).length;
-const ROUTE_PERM = {lpos:"lpo", lpo:"lpo", automation:"automation", retentions:"retention", cheques:"cheques", approvals:"approve", dashboard:"dashboard", invoices:"invoices", special:"invoices", new:"edit", edit:"edit", inv:"invoices", register:"register", reports:"reports", customers:"customers", customer:"customers", statement:"statement", config:"settings", audit:"audit", sequences:"reports", rcpt:"print"};
+const ROUTE_PERM = {treasury:"treasury", vch:"treasury", bank:"treasury", stmt:"treasury", lpos:"lpo", lpo:"lpo", automation:"automation", retentions:"retention", cheques:"cheques", approvals:"approve", dashboard:"dashboard", invoices:"invoices", special:"invoices", new:"edit", edit:"edit", inv:"invoices", register:"register", reports:"reports", customers:"customers", customer:"customers", statement:"statement", config:"settings", audit:"audit", sequences:"reports", rcpt:"print"};
 function parseHash(){
   const h=decodeURIComponent((location.hash||"").slice(1));
-  const simple=["lpos","automation","retentions","cheques","approvals","dashboard","invoices","special","register","reports","customers","config","audit","sequences"];
+  const simple=["treasury","bank","lpos","automation","retentions","cheques","approvals","dashboard","invoices","special","register","reports","customers","config","audit","sequences"];
   if(!h) return {name:"", arg:""};
   if(simple.includes(h)) return {name:h, arg:""};
   if(h==="new"||h==="new-invoice") return {name:"new",arg:"invoice"};
   if(h==="new-proforma") return {name:"new",arg:"proforma"};
   if(h==="new-special") return {name:"new",arg:"special"};
   let m=h.match(/^rcpt-(.+)-(\d+)$/); if(m) return {name:"rcpt",arg:m[1],k:+m[2]};
-  m=h.match(/^(lpo|inv|edit|doc-credit|doc-invoice|doc-completion|doc-warranty|doc-cover|doc-delivery|doc-pack|customer|statement)-(.+)$/);
+  m=h.match(/^(vch|stmt|lpo|inv|edit|doc-credit|doc-invoice|doc-completion|doc-warranty|doc-cover|doc-delivery|doc-pack|customer|statement)-(.+)$/);
   if(m) return {name:m[1],arg:m[2]};
   return {name:"",arg:""};
 }
@@ -812,6 +818,8 @@ const IC = {
   lock:'<svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/></svg>',
   out:'<svg viewBox="0 0 24 24"><path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/></svg>',
   check:'<svg viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg>',
+  wallet:'<svg viewBox="0 0 24 24"><path d="M3 7h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M3 7l3-3h11v3"/><path d="M16 13.5h2"/></svg>',
+  bank:'<svg viewBox="0 0 24 24"><path d="M3 10l9-6 9 6"/><path d="M5 10v8M9.5 10v8M14.5 10v8M19 10v8"/><path d="M3 20h18"/></svg>',
   inbox:'<svg viewBox="0 0 24 24"><path d="M3 13l3-8h12l3 8v6H3z"/><path d="M3 13h5l1 3h6l1-3h5"/></svg>',
   cheque:'<svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 14h5M6 10h8M16 14h2"/></svg>',
   bolt:'<svg viewBox="0 0 24 24"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg>',
@@ -821,11 +829,11 @@ const IC = {
 
 /* ---------------- shell ---------------- */
 const NAV=[
-  ["dashboard","لوحة التحكم",IC.dash,"dashboard"],["approvals","بانتظار الاعتماد",IC.check,"approve"],["retentions","المحتجزات",IC.lock,"retention"],["invoices","الفواتير",IC.inv,"invoices"],["new","فاتورة جديدة",IC.plus,"edit"],["lpos","أوامر الشراء (LPO)",IC.inbox,"lpo"],
+  ["dashboard","لوحة التحكم",IC.dash,"dashboard"],["approvals","بانتظار الاعتماد",IC.check,"approve"],["retentions","المحتجزات",IC.lock,"retention"],["invoices","الفواتير",IC.inv,"invoices"],["new","فاتورة جديدة",IC.plus,"edit"],["lpos","أوامر الشراء (LPO)",IC.inbox,"lpo"],["treasury","الخزينة والسندات",IC.wallet,"treasury"],["bank","البنك والمطابقة",IC.bank,"treasury"],
   ["special","الفواتير المجمعة",IC.stack,"invoices"],["register","سجل المستندات",IC.reg,"register"],["reports","التقارير",IC.rep,"reports"],["cheques","الشيكات",IC.cheque,"cheques"],["automation","الأتمتة والتكامل",IC.bolt,"automation"],
   ["sep"],["customers","العملاء",IC.users,"customers"],["sequences","التسلسل",IC.hash,"reports"],["audit","سجل التدقيق",IC.shield,"audit"],["config","الإعدادات",IC.gear,"settings"]
 ];
-function navActive(n){ const r=S.route.name; if(n==="lpos") return r==="lpos"||r==="lpo"; if(n==="invoices") return ["invoices","inv","edit","rcpt"].includes(r)||r.startsWith("doc"); if(n==="customers") return ["customers","customer","statement"].includes(r); return r===n; }
+function navActive(n){ const r=S.route.name; if(n==="treasury") return r==="treasury"||r==="vch"; if(n==="bank") return r==="bank"||r==="stmt"; if(n==="lpos") return r==="lpos"||r==="lpo"; if(n==="invoices") return ["invoices","inv","edit","rcpt"].includes(r)||r.startsWith("doc"); if(n==="customers") return ["customers","customer","statement"].includes(r); return r===n; }
 function connLabel(){ return S.mode==="cloud" ? (S.stale?'<span class="conn"><i class="dot warn"></i>البيانات قد لا تكون محدّثة</span>':'<span class="conn"><i class="dot ok"></i>متصل بقاعدة البيانات السحابية</span>')
     : S.mode==="local" ? '<span class="conn"><i class="dot warn"></i>وضع محلي — الحفظ في هذا المتصفح</span>' : '<span class="conn"><i class="dot"></i>جارٍ الاتصال…</span>'; }
 function shell(content){
@@ -834,7 +842,7 @@ function shell(content){
   return `<div class="shell ${lsGet("alharam-rail")==="c"?"collapsed":""}">
   <aside class="rail">
     <div class="brand"><img src="${IMG.logo}" alt=""><div><b>الحرم</b><small>نظام الفواتير والمستندات</small><small class="ver">${APP_VERSION}</small></div><button class="iconbtn railtog" data-railtog title="تصغير / تكبير القائمة" aria-label="تصغير القائمة"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button></div>
-    <nav class="nav" aria-label="الأقسام">${items.map(x=>x[0]==="sep"?'<div class="sep"></div>':`<a href="#${x[0]}" title="${x[1]}" class="${navActive(x[0])?"on":""}">${x[2]}<span>${x[1]}</span>${x[0]==="approvals"&&pendingCount()?`<b class="nbadge">${pendingCount()}</b>`:""}${x[0]==="lpos"&&lpoOpen().length?`<b class="nbadge" title="أوامر شراء قيد التنفيذ">${lpoOpen().length}</b>`:""}${x[0]==="retentions"&&retAlerts()?`<b class="nbadge">${retAlerts()}</b>`:""}${x[0]==="invoices"&&contractReminder()?`<b class="nbadge" title="فواتير عقود شهرية لم تُعتمد">${contractReminder().total}</b>`:""}</a>`).join("")}</nav>
+    <nav class="nav" aria-label="الأقسام">${items.map(x=>x[0]==="sep"?'<div class="sep"></div>':`<a href="#${x[0]}" title="${x[1]}" class="${navActive(x[0])?"on":""}">${x[2]}<span>${x[1]}</span>${x[0]==="approvals"&&pendingCount()?`<b class="nbadge">${pendingCount()}</b>`:""}${x[0]==="treasury"&&isAdmin()&&vchPending().length?`<b class="nbadge" title="سندات بانتظار الاعتماد">${vchPending().length}</b>`:""}${x[0]==="lpos"&&lpoOpen().length?`<b class="nbadge" title="أوامر شراء قيد التنفيذ">${lpoOpen().length}</b>`:""}${x[0]==="retentions"&&retAlerts()?`<b class="nbadge">${retAlerts()}</b>`:""}${x[0]==="invoices"&&contractReminder()?`<b class="nbadge" title="فواتير عقود شهرية لم تُعتمد">${contractReminder().total}</b>`:""}</a>`).join("")}</nav>
     <div class="rail-foot">
       <div class="who"><span class="av">${esc((s.name||s.u||"?").trim().charAt(0).toUpperCase())}</span><div style="min-width:0;flex:1"><b>${esc(s.name)}</b>${esc(ROLES[s.role]||s.role)}</div><button class="iconbtn" data-mypw title="تغيير كلمة المرور" aria-label="تغيير كلمة المرور">${IC.lock}</button><button class="iconbtn" data-logout title="تسجيل الخروج" aria-label="تسجيل الخروج">${IC.out}</button></div>
       ${connLabel()}${!S.canWrite?'<span>صلاحية عرض فقط على هذه المشاركة</span>':''}
@@ -882,6 +890,10 @@ function render(){
     else if(r==="config") html=viewSettings();
     else if(r==="audit") html=viewAudit();
     else if(r==="automation") html=viewAutomation();
+    else if(r==="treasury") html=viewTreasury();
+    else if(r==="vch") html=viewVoucher(S.route.arg);
+    else if(r==="bank") html=viewBank();
+    else if(r==="stmt") html=viewStmt(S.route.arg);
     else if(r==="lpos") html=viewLpos();
     else if(r==="lpo") html=viewLpo(S.route.arg);
   }catch(e){ console.error(e); html=`<div class="banner bad">حدث خطأ أثناء العرض: ${esc(e.message)}</div>`; }
@@ -2486,6 +2498,9 @@ function alertsList(){
   S.invoices.map(i=>({i,r:retInfo(i)})).filter(x=>x.r&&(x.r.status==="expired"||x.r.status==="due")).forEach(({i,r})=>A.push({k:"ret",lvl:r.status==="expired"?"bad":"warn",t:`محتجزات ${fmt(r.amount)} ر.ق — ${i.customerName} (${dispNo(i)}) ${r.status==="expired"?"انتهت مدتها في "+dmy(r.due):"تستحق في "+dmy(r.due)}`,href:"#inv-"+i.id}));
   (S.chqs||[]).filter(c=>["written","delivered"].includes(c.status)&&c.dueDate&&daysUntil(c.dueDate)<=7).sort((a,b)=>a.dueDate<b.dueDate?-1:1).forEach(c=>{ const d=daysUntil(c.dueDate); A.push({k:"chq",lvl:d<=0?"bad":"warn",t:`شيك ${c.no||""} — ${c.payee||""} بمبلغ ${fmt(c.amount)} ر.ق ${d<0?"متأخر "+(-d)+" يوم":d===0?"يستحق اليوم":"يستحق بعد "+d+" يوم"} (${dmy(c.dueDate)})`,href:"#cheques"}); });
   const pend=S.invoices.filter(i=>i.status==="pending"); if(pend.length) A.push({k:"ap",lvl:"warn",t:`${pend.length} فاتورة بانتظار اعتمادك بقيمة ${fmt(pend.reduce((s,i)=>s+calc(i).total,0))} ر.ق`,href:"#approvals"});
+  const VP=vchPending(); if(VP.length&&isAdmin()) A.push({k:"vch",lvl:"warn",t:`سندات قبض/صرف بانتظار اعتمادك: ${VP.length} بقيمة ${fmt(VP.reduce((s,v)=>s+(+v.amount||0),0))} ر.ق`,href:"#treasury"});
+  const VU=vchUnposted(); if(VU.length&&isAdmin()) A.push({k:"vchqb",lvl:"info",t:`سندات معتمدة لم تُرحّل إلى QuickBooks: ${VU.length}`,href:"#treasury"});
+  { const pm=(()=>{ const d=new Date(todayISO().slice(0,7)+"-01T00:00:00"); d.setMonth(d.getMonth()-1); return d.toISOString().slice(0,7); })(); if(isAdmin()&&Number(todayISO().slice(8))>=3&&!(S.stmts||[]).some(x=>x.month===pm&&x.status==="closed")) A.push({k:"bank",lvl:"info",t:`مطابقة كشف البنك لشهر ${pm} لم تُقفل بعد`,href:"#bank"}); }
   const LO=lpoOpen(); if(LO.length) A.push({k:"lpo",lvl:LO.some(l=>lpoAge(l)>30)?"warn":"info",t:`أوامر شراء قيد التنفيذ: ${LO.length} بقيمة ${fmt(LO.reduce((s,l)=>s+Math.max(0,lpoTotal(l)-lpoInvoiced(l)),0))} ر.ق${LO.some(l=>lpoAge(l)>30)?` — منها ${LO.filter(l=>lpoAge(l)>30).length} أقدم من 30 يوماً`:""}`,href:"#lpos"});
   const CR=contractReminder(); if(CR) A.push({k:"ctm",lvl:CR.overdue.length?"bad":"warn",t:`فواتير العقود الشهرية: ${CR.total} لم تُعتمد بعد (${MONTH_AR(CR.month)}${CR.overdue.length?" + متأخرة من الشهر السابق":""})`,href:"#invoices"});
   const auto=S.invoices.filter(i=>i.autoGenerated&&i.status==="draft"); if(auto.length) A.push({k:"ct",lvl:"info",t:`${auto.length} مسودة من العقود الشهرية تنتظر المراجعة`,href:"#invoices"});
@@ -2514,7 +2529,7 @@ async function backupData(){
   const out={app:"alharam-invoices",version:3,appVersion:APP_VERSION,exportedAt:new Date().toISOString(),settings:st,counters:S.counters,meta:S.meta||{},customers:S.customers,invoices:S.invoices,cheques:[],chequeTemplates:[],chequeConfig:null};
   if(S.mode==="cloud"){
     const all=async c=>{ try{ const sn=await DB.collection(c).limit(1000).get(); return sn.docs.map(d=>({...d.data(),id:d.id})); }catch(e){ return []; } };
-    out.lpos=await all("lpos"); out.cheques=await all("cheques"); out.chequeTemplates=await all("templates"); S.chqs=out.cheques;
+    out.lpos=await all("lpos"); out.vouchers=await all("vouchers"); out.bankstmts=await all("bankstmts"); out.cheques=await all("cheques"); out.chequeTemplates=await all("templates"); S.chqs=out.cheques;
     try{ const c=await DB.doc("config/main").get(); out.chequeConfig=c.exists?c.data():null; }catch(e){}
   } else { const d=lsRead(); out.cheques=Object.entries(d.cheques||{}).map(([id,v])=>({...v,id})); out.chequeTemplates=Object.entries(d.templates||{}).map(([id,v])=>({...v,id})); }
   out.counts={invoices:out.invoices.length,customers:out.customers.length,cheques:out.cheques.length,chequeTemplates:out.chequeTemplates.length};
@@ -2527,7 +2542,7 @@ async function noteBackup(how, name, link){
 const backupAge = () => { const a=metaAuto().backupAt; return a?Math.floor((Date.now()-new Date(a))/864e5):null; };
 async function downloadBackup(){ const d=await backupData(); const name=`Alharam-Backup-${todayISO()}.json`; const ok=await saveFile(name, JSON.stringify(d)); if(ok!==false){ await noteBackup("تنزيل",name); await audit("تصدير نسخة احتياطية", name, `${d.counts.invoices} فاتورة، ${d.counts.cheques} شيك`); } }
 function backupBanner(){
-  if(!isAdmin()||window.__SERVER__) return ""; const age=backupAge(); if(age!==null&&age<8) return "";
+  if(!isSysAdmin()||window.__SERVER__) return ""; const age=backupAge(); if(age!==null&&age<8) return "";
   return `<div class="banner bad" style="margin:0"><span><b>النسخ الاحتياطي:</b> ${age===null?"لم تؤخذ أي نسخة احتياطية بعد.":"آخر نسخة منذ "+age+" يوماً."} احفظ نسخة الآن للحفاظ على البيانات.</span><span class="actions">${MCP?`<button class="btn sm primary" data-bk="drive">نسخ إلى Google Drive</button>`:""}<button class="btn sm" data-bk="dl">تنزيل نسخة</button></span></div>`;
 }
 function bindBackupButtons(){ $$("[data-bk]").forEach(b=>b.onclick=async()=>{ b.disabled=true; try{ if(b.dataset.bk==="drive"){ toast("جارٍ رفع النسخة إلى Google Drive…"); await driveBackup(true); } else await downloadBackup(); render(); }catch(e){ toast("تعذر: "+mcpErr(e)); b.disabled=false; } }); }
@@ -2584,7 +2599,7 @@ async function qbEnsureItem(){
   const q=S.settings.qb||{}; if(q.itemId) return q.itemId;
   const p=await mcpCall(SRV.qb,"items_search",{types:["Service"],limit:50}); const L=arrOf(p);
   const it=L.find(x=>/خدم|service/i.test(x.name||""))||L[0]; if(!it) throw new Error("لا يوجد صنف خدمات في QuickBooks — أنشئ صنفاً من نوع Service");
-  const st=clone(S.settings); st.qb={...(st.qb||{}),itemId:String(it.id),itemName:it.name||""}; if(isAdmin()){ try{ await Store.saveSettings(st); S.settings=deepMerge(DEFAULT_SETTINGS,st); }catch(e){} }
+  const st=clone(S.settings); st.qb={...(st.qb||{}),itemId:String(it.id),itemName:it.name||""}; if(isSysAdmin()){ try{ await Store.saveSettings(st); S.settings=deepMerge(DEFAULT_SETTINGS,st); }catch(e){} }
   return String(it.id);
 }
 async function qbFindCustomer(i){
@@ -2656,8 +2671,19 @@ function maybeRunAuto(){
   if(S.mode==="cloud"&&!(S.loaded.inv&&S.loaded.cus&&S.loaded.set)) return;
   _autoRan=true; setTimeout(()=>runAutomations().catch(e=>console.warn("auto",e)),1800);
 }
+/* summary for «لوحة الحرم» (meta/dashboard): read by the morning sync instead of recomputing from raw records */
+function dashSummary(){
+  const today=todayISO(), mon=today.slice(0,7), live=vchLive().filter(v=>String(v.date||"").startsWith(mon));
+  const st=(S.stmts||[]).slice().sort((a,b)=>String(b.month).localeCompare(String(a.month)));
+  return {at:Date.now(), by:actor(),
+    lpos:lpoOpen().map(l=>({no:l.no||"",client:l.customerName||l.email?.from||"",amt:r2(Math.max(0,lpoTotal(l)-lpoInvoiced(l))),age:lpoAge(l),st:lpoStatus(l)})).slice(0,30),
+    treasury:{month:mon,in:r2(live.filter(v=>v.type==="receipt").reduce((s,v)=>s+(+v.amount||0),0)),out:r2(live.filter(v=>v.type==="payment").reduce((s,v)=>s+(+v.amount||0),0)),cash:cashBalance(),pending:vchPending().length,unposted:vchUnposted().length},
+    bank:st[0]?{month:st[0].month,status:st[0].status,unmatched:stmtSummary(st[0]).unmatched.length,closing:stmtSummary(st[0]).close}:null};
+}
+async function saveDashSummary(){ try{ const d=dashSummary(); const old=(S.meta||{}).dashboard; if(old&&Date.now()-(old.at||0)<30*60000&&JSON.stringify({...old,at:0,by:""})===JSON.stringify({...d,at:0,by:""})) return; await Store.save("meta","dashboard",d); }catch(e){ console.warn("dash",e); } }
 async function runAutomations(){
   await runContracts(false);
+  if(S.canWrite) saveDashSummary();
   if(!isAdmin()) return;
   const a=S.settings.auto||{}, m=metaAuto(), today=todayISO();
   if(a.digestOn && MCP && String(m.digestAt||"").slice(0,10)!==today){ try{ await loadCheques(); if(alertsList().length) await sendDigest(false); }catch(e){ console.warn("digest",e); } }
@@ -3109,6 +3135,376 @@ function lpoPartialModal(l){
   });
 }
 
+/* ======================================================================
+   Treasury: receipt vouchers (سند قبض) and payment vouchers (سند صرف) for money that is not an
+   invoice collection (expenses, petty cash, owner transfers, advances, refunds…).
+   Accountant prepares → manager approves → posted to QuickBooks (the official ledger):
+   directly from claude.ai (QuickBooks connector), or from the posting queue on the server.
+   ====================================================================== */
+const VCH_T={receipt:{ar:"سند قبض",en:"RECEIPT VOUCHER",series:"RV",party:"استلمنا من",partyEn:"Received from"},payment:{ar:"سند صرف",en:"PAYMENT VOUCHER",series:"PV",party:"صُرف إلى",partyEn:"Paid to"}};
+const VCH_ST={pending:["بانتظار الاعتماد","pending"],approved:["معتمد","issued"],cancelled:["ملغى","cancelled"]};
+const FUNDS={bank:"البنك",cash:"الصندوق (نقدية / بيتي كاش)"};
+const VCH_METHODS=["تحويل بنكي","شيك","نقداً","أخرى"];
+/* QuickBooks chart of accounts used as voucher categories (id, number, name); refreshed from QuickBooks in "تحديث الحسابات" */
+const QB_COA_DEFAULT={
+ payment:[["86","6310","Salaries & Wages"],["57","5150","Subcontractors & Direct Labour"],["50","5110","Maintenance Materials Cost"],["54","5120","Landscaping Materials Cost"],["58","5160","Site Consumables"],["59","5170","Transport to Site"],["53","5113","General Maintenance Works Cost"],["51","5111","Painting Works Cost"],["52","5112","Ceiling Works Cost"],["55","5130","General Contracting Works Cost"],["56","5140","Cleaning & Housekeeping Services – Projects"],["91","","تكلفة المواد"],
+  ["60","6110","Rent Expense (Office & Staff)"],["73","6180","Staff Accommodation Rent"],["67","6150","Staff Accommodation Setup & Maintenance"],["61","6120","Utilities Expense"],["62","6130","Office Supplies & Stationery"],["63","6135","Bank Charges"],["64","6140","Vehicle Maintenance"],["65","6141","Fuel Expense"],["66","6142","Vehicle Registration & Insurance"],["68","6160","Vehicle Rental Expense"],["69","6161","Workers Transportation Expense"],["70","6170","Telephone & Mobile Expenses"],["71","6171","Internet Expenses"],["72","6172","Postage & Courier Expenses"],["74","6181","Uniform & PPE Expenses"],["75","6182","Gifts & Business Courtesy Expenses"],["76","6183","Mobile Devices – Supervisors"],["77","6184","HSE Training & Certification Expenses"],["78","6185","Software Subscriptions & Digital Services"],["79","6186","Agricultural Equipment Maintenance"],
+  ["80","6210","Commercial Reg. & License Fees"],["81","6220","ISO Certification Fees"],["82","6230","Employee Residency Renewal Fees"],["83","6250","Tender Fees"],["84","6251","Tender Document Purchase"],["85","6255","Marketing & Promotional Expenses"],["87","6315","End of Service Expense"],["88","6320","Employee Travel Tickets Expense"],["89","6900","Other Expenses"],
+  ["18","1250","Employee Advances (سلفة / عهدة موظف)"],["22","1251","Prepaid Supplier Accounts (دفعة مقدمة لمورد)"],["25","1520","Bid Bond"],["24","1510","VAT Input"],["33","2130","Taxes & Fees Payable"],["1150040000","","Owner Current Account (مسحوبات المالك)"]],
+ receipt:[["38","4100","General Maintenance Revenue"],["45","4121","AMC Maintenance Revenue"],["46","4122","AMC Landscaping Revenue"],["44","4120","AMC Revenue"],["39","4111","Contracting & Construction Works Revenues"],["40","4112","Painting Revenue"],["41","4113","Ceiling Works Revenue"],["42","4114","Electrical & Plumbing Revenue"],["43","4115","Landscaping Revenue"],["48","4140","Maintenance & Contracting Revenue"],["49","4150","Landscaping & Irrigation Revenue"],["47","4130","Manpower Supply Revenue"],["5","","الخدمات"],
+  ["1150040000","","Owner Current Account (تمويل من المالك)"],["1150040001","","دفعات مقدمة من العملاء"],["18","1250","Employee Advances (استرداد سلفة)"],["25","1520","Bid Bond (استرداد ضمان)"],["22","1251","Prepaid Supplier Accounts (استرداد من مورد)"],["2","","دخل غير مصنف"]]};
+const qbCoa = t => ((S.settings.qb||{}).coa||{})[t] || QB_COA_DEFAULT[t];
+const coaName = (t,id) => { const a=[...qbCoa("payment"),...qbCoa("receipt")].find(x=>x[0]===String(id)); return a?(a[1]?a[1]+" · ":"")+a[2]:""; };
+const qbFundId = f => (((S.settings.qb||{}).funds||{})[f]) || (f==="cash"?"15":"16");
+const vchById = id => (S.vouchers||[]).find(v=>v.id===id);
+const vchLive = () => (S.vouchers||[]).filter(v=>v.status!=="cancelled");
+const vchPosted = v => !!(v.qb&&v.qb.id);
+const vchPending = () => (S.vouchers||[]).filter(v=>v.status==="pending");
+const vchUnposted = () => (S.vouchers||[]).filter(v=>v.status==="approved"&&!vchPosted(v));
+function cashBalance(){ const op=Number((S.settings.treasury||{}).cashOpening)||0; return r2(op+vchLive().filter(v=>v.fund==="cash").reduce((s,v)=>s+(v.type==="receipt"?1:-1)*(Number(v.amount)||0),0)); }
+
+function viewTreasury(){
+  const tab=S.trTab||"all", mon=S.trMonth===undefined?todayISO().slice(0,7):S.trMonth;
+  const all=(S.vouchers||[]).slice().sort((a,b)=>String(b.date||"").localeCompare(String(a.date||""))||String(b.no||"").localeCompare(String(a.no||"")));
+  const inMon=v=>!mon||String(v.date||"").startsWith(mon);
+  const L=all.filter(v=>inMon(v)&&(tab==="all"||(tab==="receipt"||tab==="payment"?v.type===tab:tab==="pending"?v.status==="pending":tab==="unposted"?v.status==="approved"&&!vchPosted(v):true)));
+  const live=all.filter(v=>v.status!=="cancelled"&&inMon(v)), rin=r2(live.filter(v=>v.type==="receipt").reduce((s,v)=>s+(+v.amount||0),0)), rout=r2(live.filter(v=>v.type==="payment").reduce((s,v)=>s+(+v.amount||0),0));
+  const months=[...new Set(all.map(v=>String(v.date||"").slice(0,7)).filter(Boolean).concat([todayISO().slice(0,7)]))].sort().reverse();
+  return `<div class="top"><div><h1>الخزينة والسندات</h1><p>سندات القبض والصرف لكل حركة فلوس غير تحصيل الفواتير. المحاسب يجهّز، المدير يعتمد، ثم تُرحّل إلى QuickBooks.</p></div>
+   <div class="actions">${can("treasury")?`<button class="btn primary" id="vch-new-r">${IC.plus}سند قبض</button><button class="btn primary" id="vch-new-p">${IC.plus}سند صرف</button>`:""}<a class="btn" href="#bank">${IC.bank}البنك والمطابقة</a></div></div>
+  <div class="kpis mini" style="margin-bottom:14px">
+   <div class="kpi"><div class="l">مقبوضات ${mon?esc(mon):"كل الفترات"}</div><div class="v">${fmt(rin)} <small>ر.ق</small></div></div>
+   <div class="kpi"><div class="l">مصروفات ${mon?esc(mon):"كل الفترات"}</div><div class="v">${fmt(rout)} <small>ر.ق</small></div></div>
+   <div class="kpi"><div class="l">رصيد الصندوق (حسب السندات)</div><div class="v" style="${cashBalance()<0?"color:var(--bad)":""}">${fmt(cashBalance())} <small>ر.ق</small></div></div>
+   <div class="kpi"><div class="l">بانتظار الاعتماد / لم تُرحّل</div><div class="v"><span style="${vchPending().length?"color:var(--c-line)":""}">${vchPending().length}</span> / <span style="${vchUnposted().length?"color:var(--bad)":""}">${vchUnposted().length}</span></div></div></div>
+  <div class="tabs" role="tablist" style="align-items:center">${[["all","الكل"],["receipt","سندات القبض"],["payment","سندات الصرف"],["pending","بانتظار الاعتماد"],["unposted","معتمدة لم تُرحّل"]].map(([k,t])=>`<button role="tab" data-trtab="${k}" class="${tab===k?"on":""}">${t}</button>`).join("")}
+   <select class="i" id="tr-month" style="width:auto;margin-inline-start:auto" aria-label="الشهر"><option value="">كل الشهور</option>${months.map(m=>`<option ${m===mon?"selected":""}>${m}</option>`).join("")}</select></div>
+  ${L.length?`<div class="tw"><table class="t"><thead><tr><th>الرقم</th><th>النوع</th><th>التاريخ</th><th>الطرف</th><th>البيان</th><th>الحساب</th><th>من / إلى</th><th class="n">المبلغ</th><th>الحالة</th><th>QuickBooks</th></tr></thead><tbody>
+   ${L.map(v=>{ const [lab,cls]=VCH_ST[v.status]||["",""]; return `<tr class="click" data-vch="${esc(v.id)}" style="${v.status==="cancelled"?"opacity:.55":""}"><td class="code">${esc(v.no||"—")}${(v.attachments||[]).length?" 📎":""}</td><td>${v.type==="receipt"?'<span class="tag" style="color:var(--good)">قبض</span>':'<span class="tag" style="color:var(--bad)">صرف</span>'}</td><td class="num">${dmy(v.date)}</td><td><bdi>${esc(v.party||"")}</bdi></td><td class="muted" style="max-width:260px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(v.desc||"")}</td><td class="muted">${esc(v.accountName||coaName(v.type,v.accountId))}</td><td>${esc(v.fund==="cash"?"الصندوق":"البنك")}</td><td class="n">${fmt(v.amount)}</td><td><span class="chip ${cls}">${lab}</span></td><td>${vchPosted(v)?'<span class="chip paid">مرحّل</span>':v.status==="approved"?'<span class="hint">لم يُرحّل</span>':""}</td></tr>`; }).join("")}
+  </tbody></table></div>`:`<div class="empty"><b>لا توجد سندات هنا</b>${can("treasury")?"أضف سند قبض أو صرف من الأزرار بالأعلى.":""}</div>`}`;
+}
+function bindTreasury(){
+  $$("[data-trtab]").forEach(b=>b.onclick=()=>{ S.trTab=b.dataset.trtab; render(); });
+  const m=$("#tr-month"); if(m) m.onchange=()=>{ S.trMonth=m.value; render(); };
+  $$("[data-vch]").forEach(tr=>tr.onclick=()=>go("vch-"+tr.dataset.vch));
+  const r=$("#vch-new-r"); if(r) r.onclick=()=>vchForm("receipt",null);
+  const p=$("#vch-new-p"); if(p) p.onclick=()=>vchForm("payment",null);
+}
+async function saveVoucher(id, data, action){
+  const now=new Date().toISOString(), old=id?vchById(id):null, vid=id||uid("vch");
+  const rec={...(old||{}), ...data, updatedAt:now, updatedBy:actor(), history:[...((old&&old.history)||[]),{at:now,by:actor(),action}].slice(-40)};
+  delete rec.id; if(!old){ rec.createdAt=now; rec.createdBy=actor(); }
+  await Store.save("vouchers",vid,rec); await audit(action, rec.no||vid, fmt(rec.amount)+" — "+(rec.party||"")); return vid;
+}
+/* new / edit voucher. pre: prefill (from a bank statement line); onSaved(id) */
+function vchForm(type, v, pre, onSaved){
+  const e=v?clone(v):{type,date:todayISO(),fund:"bank",method:"تحويل بنكي",partyType:"other",...(pre||{})}; let files=[];
+  const t=VCH_T[e.type], coa=qbCoa(e.type);
+  const custOpts=S.customers.filter(c=>!c.archived).map(c=>`<option value="${esc(c.id)}" ${e.customerId===c.id?"selected":""}>${esc(c.name)}</option>`).join("");
+  modal(`<h3>${v?"تعديل "+t.ar+" "+esc(v.no||""):t.ar+" جديد"}</h3>
+   <div class="grid g2">
+    <label class="f">التاريخ<input type="date" class="i" id="vf-date" value="${esc(e.date||"")}"></label>
+    <label class="f">المبلغ (ر.ق)<input class="i ltr" id="vf-amt" inputmode="decimal" value="${esc(e.amount??"")}"></label>
+    <label class="f">نوع الطرف<select class="i" id="vf-ptype">${[["other","آخر / مورد"],["customer","عميل"],["employee","موظف"],["owner","المالك"]].map(([k,x])=>`<option value="${k}" ${e.partyType===k?"selected":""}>${x}</option>`).join("")}</select></label>
+    <label class="f" id="vf-pbox">${t.party}<input class="i" id="vf-party" value="${esc(e.party||"")}" dir="auto"><select class="i" id="vf-cust" style="display:none"><option value="">— اختر العميل —</option>${custOpts}</select></label>
+    <label class="f">${e.type==="receipt"?"أُودع في":"صُرف من"}<select class="i" id="vf-fund">${Object.entries(FUNDS).map(([k,x])=>`<option value="${k}" ${e.fund===k?"selected":""}>${x}</option>`).join("")}</select></label>
+    <label class="f">طريقة الدفع<select class="i" id="vf-method">${VCH_METHODS.map(x=>`<option ${e.method===x?"selected":""}>${x}</option>`).join("")}</select></label>
+    <label class="f">رقم الشيك / مرجع التحويل<input class="i ltr" id="vf-ref" value="${esc(e.ref||"")}"></label>
+    <label class="f">الحساب في QuickBooks<select class="i" id="vf-acc"><option value="">— اختر الحساب —</option>${coa.map(([id,no,nm])=>`<option value="${esc(id)}" ${String(e.accountId)===id?"selected":""}>${esc((no?no+" · ":"")+nm)}</option>`).join("")}</select></label></div>
+   <label class="f" style="margin-top:8px">البيان (وذلك عن)<textarea class="i" id="vf-desc" rows="2" dir="auto">${esc(e.desc||"")}</textarea></label>
+   ${ASSETS?`<div class="actions" style="margin-top:8px"><label class="btn sm">${IC.img}إرفاق مستند (فاتورة مورد / إيصال)<input type="file" id="vf-file" accept=".pdf,application/pdf,image/*" multiple hidden></label><span class="hint" id="vf-files">${(e.attachments||[]).map(a=>"📎 "+esc(a.name)).join("، ")}</span></div>`:""}
+   ${!v&&isAdmin()?`<label class="chk" style="margin-top:8px"><input type="checkbox" id="vf-appr" checked> اعتماد السند مباشرة (أنت ${esc(ROLES[role()])})</label>`:""}
+   <p class="hint" id="vf-res"></p>
+   <div class="foot"><button class="btn" data-close>إلغاء</button><button class="btn primary" id="vf-ok">حفظ ${t.ar}</button></div>`,(bg,close)=>{
+    const pt=$("#vf-ptype",bg), cs=$("#vf-cust",bg), pi=$("#vf-party",bg), res=$("#vf-res",bg);
+    const sw=()=>{ const c=pt.value==="customer"; cs.style.display=c?"":"none"; pi.style.display=c?"none":""; if(pt.value==="owner"&&!pi.value) pi.value=(S.settings.treasury||{}).ownerName||"المالك"; }; pt.onchange=sw; sw();
+    const ff=$("#vf-file",bg); if(ff) ff.onchange=()=>{ files=[...ff.files]; $("#vf-files",bg).textContent=[...(e.attachments||[]).map(a=>a.name),...files.map(f=>f.name)].map(x=>"📎 "+x).join("، "); };
+    $("#vf-ok",bg).onclick=async()=>{
+      const amt=Number(String($("#vf-amt",bg).value).replace(/,/g,"")), cid=pt.value==="customer"?cs.value:"", party=cid?(custById(cid)?.name||""):pi.value.trim(), acc=$("#vf-acc",bg).value;
+      if(!(amt>0)){ res.textContent="اكتب المبلغ"; return; } if(!party){ res.textContent="اكتب اسم الطرف"; return; } if(!acc){ res.textContent="اختر الحساب في QuickBooks — هو اللي بيحدد القيد"; return; }
+      if(!$("#vf-desc",bg).value.trim()){ res.textContent="اكتب البيان"; return; }
+      const b=$("#vf-ok",bg); b.disabled=true;
+      try{ let attachments=e.attachments||[]; if(files.length){ const st=await storeAttachments(files,t.ar); attachments=[...attachments,...st.out]; }
+        const appr=!v&&$("#vf-appr",bg)?.checked;
+        const data={type:e.type,date:$("#vf-date",bg).value||todayISO(),amount:r2(amt),partyType:pt.value,customerId:cid,party,fund:$("#vf-fund",bg).value,method:$("#vf-method",bg).value,ref:$("#vf-ref",bg).value.trim(),
+          accountId:acc,accountName:coaName(e.type,acc),desc:$("#vf-desc",bg).value.trim(),attachments,...(e.bankLine?{bankLine:e.bankLine}:{})};
+        if(!v){ data.no=await allocate(t.series); data.status=appr?"approved":"pending"; if(appr){ data.approvedBy=actor(); data.approvedAt=new Date().toISOString(); } }
+        if(v&&vchPosted(v)&&(Number(v.amount)!==data.amount||v.accountId!==acc||v.fund!==data.fund)){ res.textContent="السند مرحّل إلى QuickBooks — عدّل القيد هناك أولاً، أو ألغِ السند وأصدر غيره"; b.disabled=false; return; }
+        const id=await saveVoucher(v&&v.id,data,v?"تعديل "+t.ar:"إصدار "+t.ar+(appr?" واعتماده":""));
+        close(); toast("تم حفظ "+t.ar+" "+(data.no||v.no||"")); if(onSaved) await onSaved(id); else go("vch-"+id);
+      }catch(err){ b.disabled=false; res.textContent="تعذر الحفظ: "+(err.message||err.code||err); } };
+  });
+}
+function docVoucher(v, o){
+  const t=VCH_T[v.type]||VCH_T.payment, {company:co}=coFor(null);
+  return `<div class="sheet">${letterhead(null)}${v.status==="cancelled"?'<div class="watermark">CANCELLED</div>':v.status==="pending"?'<div class="watermark draft">DRAFT</div>':""}
+   <div class="dateno"><span><b>Date :-</b> ${esc(dayDate(v.date))}</span><span><b>No. :-</b> <span class="red">${esc(v.no||"—")}</span></span></div>
+   <div class="doc-title"><b>${t.en}</b> &nbsp; <span style="font-family:inherit">${t.ar}</span></div>
+   <div class="rcpt-box">
+    <div><b>${t.partyEn} :</b> <bdi>${esc(v.party||"")}</bdi></div>
+    <div><b>The sum of :</b> <span class="amt">QAR ${fmt(v.amount)}</span></div>
+    <div><b>Amount in words :</b> ${esc(amountEn(v.amount))}</div>
+    <div dir="rtl" style="text-align:right"><b>المبلغ كتابةً :</b> ${esc(amountAr(v.amount))}</div>
+    <div><b>Payment method :</b> ${esc(METHODS_EN[v.method]||v.method||"")}${v.ref?" — Ref : "+esc(v.ref):""} &nbsp;|&nbsp; <b>${v.type==="receipt"?"Deposited to":"Paid from"} :</b> ${v.fund==="cash"?"Cash / Petty cash":"Bank"}</div>
+    <div><b>Being :</b> <span dir="auto">${esc(v.desc||"")}</span></div>
+    <div><b>Account :</b> ${esc(v.accountName||coaName(v.type,v.accountId))}</div>
+   </div>
+   <div class="signs3"><div><div style="height:80px;text-align:left;font-size:12px;padding-top:4px">${esc(v.createdBy||"")}</div><div>Prepared by (Accountant)</div></div><div><div style="height:80px;text-align:left;font-size:12px;padding-top:4px">${esc(v.approvedBy||"")}</div><div>Approved by (Manager)</div></div><div><div class="stampbox" style="width:auto;height:80px">${o.stamp?`<img class="stamp" src="${IMG.stamp}" alt="" style="width:80px;left:20px">`:""}</div><div>${v.type==="payment"?"Received by":esc(co.shortEn)}</div></div></div>
+   ${footer(null)}</div>`;
+}
+function viewVoucher(id){
+  const v=vchById(id); if(!v) return S.loaded.inv?`<div class="empty"><b>السند غير موجود</b><a href="#treasury">العودة</a></div>`:`<div class="empty">جارٍ التحميل…</div>`;
+  const t=VCH_T[v.type], [lab,cls]=VCH_ST[v.status]||["",""];
+  return `<div class="top"><div><h1>${t.ar} <span class="code">${esc(v.no||"")}</span></h1><p><bdi>${esc(v.party||"")}</bdi> — ${fmt(v.amount)} ر.ق <span class="chip ${cls}">${lab}</span> ${vchPosted(v)?'<span class="chip paid">مرحّل إلى QuickBooks</span>':""}</p></div>
+   <div class="actions"><a class="btn ghost" href="#treasury">${IC.back}الخزينة</a>
+   ${v.status==="pending"&&can("treasury")?`<button class="btn" id="vch-edit">${IC.edit}تعديل</button>`:""}
+   ${v.status==="pending"&&isAdmin()?`<button class="btn primary" id="vch-appr">${IC.check}اعتماد</button>`:""}
+   ${v.status==="approved"&&!vchPosted(v)&&isAdmin()?`<button class="btn primary" id="vch-qb" ${MCP?"":"disabled title=\"الترحيل المباشر متاح داخل claude.ai — على السيرفر يُرحّل من قائمة الترحيل\""}>ترحيل إلى QuickBooks</button>`:""}
+   ${docToolbar({},"voucher")}</div></div>
+  ${v.status==="approved"&&!vchPosted(v)?`<div class="banner info">معتمد ولم يُرحّل إلى QuickBooks بعد${MCP?"":" — يدخل قائمة الترحيل، ويُرحّل عند تشغيل الترحيل"}.${isAdmin()?` <button class="btn sm" id="vch-mark">رُحّل يدوياً؟ سجّل رقم القيد</button>`:""}</div>`:""}
+  ${vchPosted(v)?`<div class="banner info">رُحّل إلى QuickBooks (${esc(v.qb.type||"")} #${esc(v.qb.id)}) بتاريخ ${new Date(v.qb.at).toLocaleDateString("en-GB")} — ${esc(v.qb.by||"")}.</div>`:""}
+  <div class="paper-wrap" id="paper-wrap"><div class="paper-scale" id="paper-scale">${docVoucher(v,docOpts({}))}</div></div>
+  <div class="cols" style="margin-top:14px">
+   <div class="panel"><h2>المستندات المرفقة ${ASSETS&&can("treasury")&&v.status!=="cancelled"?`<label class="btn sm">${IC.plus}إرفاق<input type="file" id="vch-att" accept=".pdf,application/pdf,image/*" multiple hidden></label>`:""}</h2>
+    ${(v.attachments||[]).length?`<div class="att-list">${v.attachments.map((a,k)=>`<div class="att">${/^image\//.test(a.type)?`<img src="${esc(attUrl(a))}" alt="" loading="lazy">`:`<span class="att-ic">${esc(ATT_TYPES[a.type]||"ملف")}</span>`}<div class="att-meta"><b dir="auto">${esc(a.name)}</b></div><span class="actions"><a class="btn sm" href="${esc(attUrl(a))}" target="_blank" rel="noopener">عرض</a><button class="btn sm" data-vchdl="${k}">تنزيل</button></span></div>`).join("")}</div>`:'<p class="hint">لا توجد مرفقات. أرفق فاتورة المورد أو الإيصال كإثبات.</p>'}</div>
+   <div class="panel"><h2>السجل</h2>${(v.history||[]).slice().reverse().map(h=>`<div class="hint">${esc(h.action)} — ${new Date(h.at).toLocaleString("en-GB")}${h.by?" — "+esc(h.by):""}</div>`).join("")||'<p class="hint">—</p>'}
+    ${v.bankLine?`<p class="hint" style="margin-top:6px">مطابق لحركة في كشف البنك <a href="#stmt-${esc(v.bankLine.stmt)}">افتح الكشف</a></p>`:""}
+    <div class="actions" style="margin-top:10px">${isAdmin()&&v.status!=="cancelled"?`<button class="btn sm danger" id="vch-cancel">إلغاء السند</button>`:""}</div></div></div>`;
+}
+function bindVoucher(){
+  const v=vchById(S.route.arg); if(!v) return;
+  bindDocToolbar(async how=>{ const x=vchById(v.id); const html=docVoucher(x,docOpts({})), fn=`${x.type==="receipt"?"Receipt":"Payment"}-${safeName(x.no)}.pdf`;
+    await audit((how==="print"?"طباعة ":"تنزيل ")+VCH_T[x.type].ar, x.no); if(how==="print") await printDoc(html,fn); else await makePdf(html,fn); });
+  const e=$("#vch-edit"); if(e) e.onclick=()=>vchForm(v.type,v);
+  const a=$("#vch-appr"); if(a) a.onclick=async()=>{ await saveVoucher(v.id,{status:"approved",approvedBy:actor(),approvedAt:new Date().toISOString()},"اعتماد "+VCH_T[v.type].ar); toast("تم الاعتماد"); };
+  const q=$("#vch-qb"); if(q) q.onclick=async()=>{ q.disabled=true; try{ toast("جارٍ الترحيل إلى QuickBooks…"); await vchQbPost(vchById(v.id)); toast("تم الترحيل إلى QuickBooks"); }catch(err){ q.disabled=false; toast("تعذر الترحيل: "+mcpErr(err)); } };
+  const mk=$("#vch-mark"); if(mk) mk.onclick=()=>confirmBox("سجّل رقم القيد في QuickBooks (أو اكتب «يدوي»):","تسجيل كمرحّل",async ref=>{ await saveVoucher(v.id,{qb:{id:String(ref||"manual"),type:"manual",at:new Date().toISOString(),by:actor()}},"تسجيل الترحيل يدوياً — "+ref); toast("تم"); },false,true);
+  const c=$("#vch-cancel"); if(c) c.onclick=()=>confirmBox(`إلغاء ${VCH_T[v.type].ar} ${v.no}؟${vchPosted(v)?" (مرحّل — ألغِ القيد في QuickBooks أيضاً)":""}`,"إلغاء",async reason=>{ await saveVoucher(v.id,{status:"cancelled",cancelReason:reason},"إلغاء "+VCH_T[v.type].ar+" — "+reason); toast("تم الإلغاء"); },true,true);
+  $$("[data-vchdl]").forEach(b=>b.onclick=()=>downloadAttachment((vchById(v.id).attachments||[])[+b.dataset.vchdl]));
+  const att=$("#vch-att"); if(att) att.onchange=async()=>{ const files=[...att.files]; if(!files.length) return; const {out}=await storeAttachments(files,"إرفاق يدوي");
+    if(out.length) await saveVoucher(v.id,{attachments:[...(vchById(v.id).attachments||[]),...out]},"إرفاق: "+out.map(a=>a.name).join("، ")); toast(out.length?"تم الحفظ":"لم يُحفظ"); };
+}
+/* QuickBooks: payment voucher → Purchase (expense) from bank/cash; receipt voucher → Deposit into bank/cash */
+function vchQbPayload(v){
+  const memo=[v.no, v.party, v.desc, v.ref&&"Ref "+v.ref, "From Al Haram system"].filter(Boolean).join(" | ").slice(0,4000);
+  if(v.type==="payment") return {type:"Purchase",payment_type:v.method==="شيك"?"Check":"Cash",account_id:qbFundId(v.fund),txn_date:v.date,doc_number:String(v.no||"").slice(0,21),memo,feed_checked:true,
+    ...(v.method==="شيك"?{print_status:"NotSet"}:{}),lines:[{kind:"Account",account_id:String(v.accountId),amount:String(r2(v.amount)),description:String(v.desc||"").slice(0,4000)}]};
+  return {type:"Deposit",account_id:qbFundId(v.fund),txn_date:v.date,memo,feed_checked:true,lines:[{kind:"Deposit",account_id:String(v.accountId),amount:String(r2(v.amount)),description:(v.party+" — "+(v.desc||"")).slice(0,4000)}]};
+}
+async function vchQbPost(v){
+  if(v.status!=="approved") throw new Error("الترحيل للسندات المعتمدة فقط"); if(vchPosted(v)) return v.qb;
+  const P=vchQbPayload(v);
+  const ex=arrOf(await mcpCall(SRV.qb,"transactions_search",{types:[P.type],text:v.no,date_from:v.date,date_to:v.date,limit:5})).find(x=>String(x.memo||x.doc_number||"").includes(v.no)||x.doc_number===v.no);
+  let id=ex&&ex.id;
+  if(!id){ const p=await mcpCall(SRV.qb,"transactions_create",P); id=p&&(p.id||p.transaction?.id||p.details?.id||p.record?.id);
+    if(!id) throw new Error("لم يتأكد إنشاء القيد في QuickBooks — تحقق هناك قبل إعادة المحاولة"); }
+  const q={id:String(id),type:P.type,at:new Date().toISOString(),by:actor(),...(ex?{linked:true}:{})};
+  await saveVoucher(v.id,{qb:q},ex?"ربط بقيد موجود في QuickBooks":"ترحيل إلى QuickBooks"); return q;
+}
+async function vchQbPostAll(){
+  const L=vchUnposted(); if(!L.length){ toast("لا توجد سندات معتمدة غير مرحّلة"); return; }
+  confirmBox(`ترحيل ${L.length} سند إلى QuickBooks؟ سندات الصرف تُسجّل مصروفات، وسندات القبض إيداعات.`,"ترحيل",async()=>{ let n=0;
+    for(const v of L){ try{ toast(`جارٍ ترحيل ${v.no} (${n+1}/${L.length})`); await vchQbPost(vchById(v.id)); n++; }catch(e){ toast(`توقف عند ${v.no}: ${mcpErr(e)}`); break; } }
+    if(n) toast(`تم ترحيل ${n} سند`); });
+}
+
+/* ======================================================================
+   Bank: the monthly bank statement (PDF, Excel or CSV) is uploaded, its lines are matched with
+   what the system already knows went through the bank (invoice collections by transfer/cheque,
+   bank vouchers). Unmatched lines become vouchers in one click; the month is closed when every
+   statement line is explained. There is no bank feed: this is the month-end reconciliation.
+   ====================================================================== */
+const stmtById = id => (S.stmts||[]).find(s=>s.id===id);
+const MON3={jan:1,feb:2,mar:3,apr:4,may:5,jun:6,jul:7,aug:8,sep:9,oct:10,nov:11,dec:12};
+/* a date at the start of a text: [iso, matched text] */
+function dateHead(s){
+  s=String(s||"").trim(); let m;
+  if((m=s.match(/^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})/))) return [`${m[1]}-${m[2].padStart(2,"0")}-${m[3].padStart(2,"0")}`,m[0]];
+  if((m=s.match(/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{2,4})/))){ const y=m[3].length===2?"20"+m[3]:m[3]; return [`${y}-${m[2].padStart(2,"0")}-${m[1].padStart(2,"0")}`,m[0]]; }
+  if((m=s.match(/^(\d{1,2})[ \-\/]?([A-Za-z]{3})[A-Za-z]*[ \-\/,]*(\d{4}|\d{2}(?!\d))/))&&MON3[m[2].toLowerCase()]){ const y=m[3].length===2?"20"+m[3]:m[3]; return [`${y}-${String(MON3[m[2].toLowerCase()]).padStart(2,"0")}-${m[1].padStart(2,"0")}`,m[0]]; }
+  return ["",""];
+}
+const isoFromAny = s => dateHead(s)[0];
+const AMT_RE=/-?\(?\d{1,3}(?:,\d{3})*\.\d{2}\)?(?:\s?(?:CR|DR|Cr|Dr))?|-?\(?\d+\.\d{2}\)?(?:\s?(?:CR|DR|Cr|Dr))?/g;
+const amtVal = s => { const neg=/^-|\(|DR|Dr/.test(s); return (neg?-1:1)*Number(String(s).replace(/[^\d.]/g,"")); };
+/* plain-text statement (from the PDF text layer) → lines. Each transaction line starts with a date and carries the amount and, usually, the running balance. */
+function parseStatementText(text){
+  const out={lines:[],opening:null,closing:null}; let prevBal=null;
+  const rows=String(text||"").split(/\n/).map(x=>x.replace(/\s+/g," ").trim()).filter(Boolean);
+  for(let k=0;k<rows.length;k++){
+    const r=rows[k];
+    if(/opening|brought forward|b\/f|previous balance|رصيد افتتاحي|الرصيد السابق/i.test(r)){ const a=r.match(AMT_RE); if(a){ out.opening=Math.abs(amtVal(a[a.length-1])); prevBal=out.opening; } continue; }
+    if(/closing|carried forward|c\/f|رصيد ختامي|الرصيد الختامي/i.test(r)){ const a=r.match(AMT_RE); if(a) out.closing=Math.abs(amtVal(a[a.length-1])); continue; }
+    const d=isoFromAny(r); if(!d) continue;
+    const amts=(r.match(AMT_RE)||[]).map(x=>x.trim()); if(!amts.length) continue;
+    let rest=r.slice(dateHead(r)[1].length).trim(); const d2=dateHead(rest); if(d2[0]) rest=rest.slice(d2[1].length); /* value date */
+    let desc=rest.replace(AMT_RE,"").replace(/\s+/g," ").trim();
+    /* continuation lines (description wraps without a date) */
+    while(k+1<rows.length&&!isoFromAny(rows[k+1])&&!(rows[k+1].match(AMT_RE))&&rows[k+1].length<90&&!/page|صفحة|balance|total/i.test(rows[k+1])){ desc+=" "+rows[++k]; }
+    let amount, bal=null, dir=null;
+    if(amts.length>=2){ bal=Math.abs(amtVal(amts[amts.length-1])); amount=Math.abs(amtVal(amts[amts.length-2])); }
+    else amount=Math.abs(amtVal(amts[0]));
+    if(bal!=null&&prevBal!=null){ const df=r2(bal-prevBal); if(Math.abs(df-amount)<0.02) dir="in"; else if(Math.abs(df+amount)<0.02) dir="out"; }
+    if(!dir){ if(/\bCR\b|credit|deposit|transfer in|incoming|received|إيداع|دائن|وارد/i.test(r)) dir="in"; else if(/\bDR\b|debit|withdraw|charge|fee|cheque paid|purchase|POS|سحب|مدين|رسوم/i.test(r)) dir="out"; }
+    out.lines.push({date:d,desc:desc.slice(0,300),amount:r2(amount),dir:dir||"out",guess:!dir,balance:bal});
+    if(bal!=null) prevBal=bal;
+  }
+  /* first line: direction from the second line's balance when there was no opening balance */
+  const L=out.lines;
+  if(out.opening==null&&L.length&&L[0].balance!=null) out.opening=r2(L[0].balance-(L[0].dir==="in"?1:-1)*L[0].amount);
+  if(out.closing==null&&L.length&&L[L.length-1].balance!=null) out.closing=L[L.length-1].balance;
+  return out;
+}
+/* Excel / CSV statement → lines, by header names */
+function parseStatementSheet(rows){
+  const out={lines:[],opening:null,closing:null}; if(!rows.length) return out;
+  let h=-1; for(let k=0;k<Math.min(rows.length,25);k++){ const j=rows[k].map(x=>String(x||"").toLowerCase()).join("|"); if(/date|تاريخ/.test(j)&&/(debit|credit|amount|withdraw|deposit|مدين|دائن|مبلغ)/.test(j)){ h=k; break; } }
+  if(h<0) return out; const H=rows[h].map(x=>String(x||"").toLowerCase().trim());
+  const col=re=>H.findIndex(x=>re.test(x));
+  const cD=col(/date|تاريخ/), cDesc=col(/desc|narrat|detail|particular|البيان|الوصف|تفاصيل/), cRef=col(/ref|cheque|chq|مرجع|شيك/), cDr=col(/debit|withdraw|مدين|سحب/), cCr=col(/credit|deposit|دائن|إيداع/), cAmt=col(/^amount|المبلغ/), cBal=col(/balance|الرصيد/);
+  const num=v=>{ if(v==null||v==="") return null; if(typeof v==="number") return v; const s=String(v).trim(); if(!s) return null; return amtVal(s.includes(".")?s:s+".00"); };
+  for(const r of rows.slice(h+1)){
+    let d=r[cD]; if(typeof d==="number"&&window.XLSX){ const p=XLSX.SSF.parse_date_code(d); d=p?`${p.y}-${String(p.m).padStart(2,"0")}-${String(p.d).padStart(2,"0")}`:""; } else d=isoFromAny(d);
+    if(!d) continue; const dr=cDr>=0?num(r[cDr]):null, cr=cCr>=0?num(r[cCr]):null, am=cAmt>=0?num(r[cAmt]):null;
+    let amount, dir; if(dr) { amount=Math.abs(dr); dir="out"; } else if(cr){ amount=Math.abs(cr); dir="in"; } else if(am){ amount=Math.abs(am); dir=am<0?"out":"in"; } else continue;
+    out.lines.push({date:d,desc:String(cDesc>=0?r[cDesc]||"":"").slice(0,300),ref:cRef>=0?String(r[cRef]||""):"",amount:r2(amount),dir,balance:cBal>=0?num(r[cBal]):null});
+  }
+  const L=out.lines; if(L.length&&L[0].balance!=null) out.opening=r2(L[0].balance-(L[0].dir==="in"?1:-1)*L[0].amount); if(L.length&&L[L.length-1].balance!=null) out.closing=L[L.length-1].balance;
+  return out;
+}
+/* everything the system knows went through the bank account */
+function bankBookItems(){
+  const out=[];
+  for(const i of S.invoices){ if(i.status==="cancelled") continue; (i.payments||[]).forEach((p,k)=>{ if(p.reversed||p.method==="نقداً") return; out.push({key:`p:${i.id}:${k}`,dir:"in",amount:r2(p.amount),date:p.date,label:`تحصيل ${dispNo(i)} — ${i.customerName||""}`,ref:p.ref||"",href:`#inv-${i.id}`}); }); }
+  for(const v of vchLive()) if(v.fund==="bank") out.push({key:`v:${v.id}`,dir:v.type==="receipt"?"in":"out",amount:r2(v.amount),date:v.date,label:`${VCH_T[v.type].ar} ${v.no} — ${v.party||""}`,ref:v.ref||"",href:`#vch-${v.id}`,pending:v.status==="pending"});
+  return out;
+}
+function matchedKeys(){ const s=new Set(); for(const st of S.stmts||[]) for(const l of st.lines||[]) if(l.match&&l.match.key) s.add(l.match.key); return s; }
+const dayDiff=(a,b)=>Math.abs((new Date(a)-new Date(b))/864e5);
+function autoMatch(st){
+  const used=matchedKeys(), items=bankBookItems(); let n=0;
+  for(const l of st.lines){ if(l.match||l.ignored) continue;
+    const c=items.filter(x=>!used.has(x.key)&&x.dir===l.dir&&Math.abs(x.amount-l.amount)<0.01&&dayDiff(x.date,l.date)<=10)
+      .sort((a,b)=>((b.ref&&l.desc.includes(b.ref))?1:0)-((a.ref&&l.desc.includes(a.ref))?1:0)||dayDiff(a.date,l.date)-dayDiff(b.date,l.date))[0];
+    if(c){ l.match={key:c.key,label:c.label,auto:true}; used.add(c.key); n++; } }
+  return n;
+}
+function stmtSummary(st){
+  const L=st.lines||[], tin=r2(L.filter(l=>l.dir==="in").reduce((s,l)=>s+l.amount,0)), tout=r2(L.filter(l=>l.dir==="out").reduce((s,l)=>s+l.amount,0));
+  const open=Number(st.opening)||0, calcClose=r2(open+tin-tout), close=st.closing==null?calcClose:Number(st.closing);
+  const unmatched=L.filter(l=>!l.match&&!l.ignored);
+  const used=matchedKeys(), end=lastDayOf(st.month), start=st.month+"-01";
+  const outstanding=bankBookItems().filter(x=>!used.has(x.key)&&x.date<=end&&x.date>=addDaysISO(start,-90));
+  return {tin,tout,open,close,calcClose,diff:r2(close-calcClose),unmatched,outstanding,done:L.length>0&&!unmatched.length};
+}
+const addDaysISO=(iso,n)=>{ const d=new Date(iso+"T00:00:00"); d.setDate(d.getDate()+n); return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10); };
+async function saveStmt(id, data, action){
+  const now=new Date().toISOString(), old=id?stmtById(id):null, sid=id||uid("stm");
+  const rec={...(old||{}),...data,updatedAt:now,updatedBy:actor(),history:[...((old&&old.history)||[]),{at:now,by:actor(),action}].slice(-40)};
+  delete rec.id; if(!old){ rec.createdAt=now; rec.createdBy=actor(); }
+  await Store.save("bankstmts",sid,rec); await audit(action,"كشف "+(rec.month||""),""); return sid;
+}
+
+function viewBank(){
+  const L=(S.stmts||[]).slice().sort((a,b)=>String(b.month).localeCompare(String(a.month)));
+  const last=L[0], prevM=(()=>{ const d=new Date(todayISO().slice(0,7)+"-01T00:00:00"); d.setMonth(d.getMonth()-1); return d.toISOString().slice(0,7); })();
+  const due=!L.some(s=>s.month===prevM&&s.status==="closed")&&Number(todayISO().slice(8))>=1;
+  return `<div class="top"><div><h1>البنك والمطابقة الشهرية</h1><p>ارفع كشف الحساب (PDF أو Excel) آخر كل شهر، والنظام يطابقه مع التحصيلات والسندات، والباقي يتحول لسندات بضغطة.</p></div>
+   <div class="actions"><a class="btn ghost" href="#treasury">${IC.back}الخزينة</a>${can("treasury")?`<button class="btn primary" id="stm-new">${IC.plus}رفع كشف حساب</button>`:""}</div></div>
+  ${due?`<div class="banner">مطابقة شهر ${esc(prevM)} لم تُقفل بعد.</div>`:""}
+  ${L.length?`<div class="tw"><table class="t"><thead><tr><th>الشهر</th><th class="n">رصيد أول</th><th class="n">إيداعات</th><th class="n">سحوبات</th><th class="n">رصيد آخر</th><th class="n">حركات</th><th class="n">غير مطابقة</th><th>الحالة</th></tr></thead><tbody>
+   ${L.map(s=>{ const m=stmtSummary(s); return `<tr class="click" data-stm="${esc(s.id)}"><td class="code">${esc(s.month)}</td><td class="n">${fmt(m.open)}</td><td class="n">${fmt(m.tin)}</td><td class="n">${fmt(m.tout)}</td><td class="n">${fmt(m.close)}</td><td class="n">${(s.lines||[]).length}</td><td class="n" style="${m.unmatched.length?"color:var(--bad);font-weight:700":""}">${m.unmatched.length}</td><td>${s.status==="closed"?'<span class="chip paid">مُقفلة</span>':m.done?'<span class="chip issued">جاهزة للإقفال</span>':'<span class="chip pending">قيد المطابقة</span>'}</td></tr>`; }).join("")}
+  </tbody></table></div>`:`<div class="empty"><b>لم يُرفع أي كشف بعد</b>ارفع كشف حساب البنك للشهر الماضي لتبدأ المطابقة.</div>`}`;
+}
+function bindBank(){
+  $$("[data-stm]").forEach(tr=>tr.onclick=()=>go("stmt-"+tr.dataset.stm));
+  const n=$("#stm-new"); if(n) n.onclick=()=>stmtUpload();
+}
+function stmtUpload(){
+  const prevM=(()=>{ const d=new Date(todayISO().slice(0,7)+"-01T00:00:00"); d.setMonth(d.getMonth()-1); return d.toISOString().slice(0,7); })();
+  let parsed=null, file=null;
+  modal(`<h3>رفع كشف حساب البنك</h3>
+   <div class="grid g2"><label class="f">شهر الكشف<input type="month" class="i" id="su-m" value="${prevM}"></label><label class="f">الملف (PDF / Excel / CSV)<input type="file" class="i" id="su-f" accept=".pdf,application/pdf,.xlsx,.xls,.csv"></label></div>
+   <div class="actions" style="margin-top:8px"><button class="btn sm" id="su-read" disabled>قراءة الكشف</button>${SAMPLE?`<button class="btn sm gold" id="su-ai" disabled>✨ قراءة بـ Claude (لو الكشف ممسوح أو القراءة العادية ناقصة)</button>`:""}</div>
+   <div id="su-prev" class="hint" style="margin-top:8px"></div>
+   <div class="foot"><button class="btn" data-close>إلغاء</button><button class="btn primary" id="su-ok" disabled>حفظ والمطابقة</button></div>`,(bg,close)=>{
+    const prev=$("#su-prev",bg), ok=$("#su-ok",bg);
+    const show=()=>{ if(!parsed||!parsed.lines.length){ prev.innerHTML="لم تُقرأ أي حركات من الملف."+(SAMPLE?" جرّب «قراءة بـ Claude».":" تأكد أنه كشف نصي (غير ممسوح) أو ارفعه Excel/CSV."); ok.disabled=true; return; }
+      const g=parsed.lines.filter(l=>l.guess).length, tin=parsed.lines.filter(l=>l.dir==="in").reduce((s,l)=>s+l.amount,0), tout=parsed.lines.filter(l=>l.dir==="out").reduce((s,l)=>s+l.amount,0);
+      prev.innerHTML=`قُرئت <b>${parsed.lines.length}</b> حركة — إيداعات ${fmt(tin)} / سحوبات ${fmt(tout)}${parsed.opening!=null?` — رصيد أول ${fmt(parsed.opening)}`:""}${parsed.closing!=null?` — رصيد آخر ${fmt(parsed.closing)}`:""}${g?`<br>${g} حركة اتجاهها غير مؤكد — راجعها في صفحة الكشف (زر ⇄).`:""}`; ok.disabled=false; };
+    $("#su-f",bg).onchange=e=>{ file=e.target.files[0]||null; $("#su-read",bg).disabled=!file; const a=$("#su-ai",bg); if(a) a.disabled=!file; };
+    $("#su-read",bg).onclick=async()=>{ prev.textContent="جارٍ القراءة…"; try{
+      if(/\.(xlsx|xls|csv)$/i.test(file.name)){ const wb=XLSX.read(new Uint8Array(await file.arrayBuffer()),{type:"array"}); parsed=parseStatementSheet(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:true,blankrows:false})); }
+      else { const att=await readAttachments([file],{maxCount:0}); parsed=parseStatementText(att.text); }
+      show(); }catch(err){ prev.textContent="تعذر: "+(err.message||err); } };
+    const ai=$("#su-ai",bg); if(ai) ai.onclick=async()=>{ prev.textContent="Claude يقرأ الكشف…"; try{
+      const lim=S._imgLim||(await SAMPLE.limits().catch(()=>({}))).images; const att=await readAttachments([file],lim);
+      const d=await SAMPLE.json(`This is a bank account statement of a Qatari company. Extract every transaction. Return JSON: {"opening": number|null, "closing": number|null, "lines":[{"date":"YYYY-MM-DD","desc":"text as printed","ref":"cheque/ref no or empty","debit":number|null,"credit":number|null,"balance":number|null}]}. debit = money out of the account, credit = money in. Numbers without commas.${att.text?"\n\nStatement text:\n"+att.text:""}`,att.images.length?{images:att.images}:{});
+      parsed={opening:d.opening??null,closing:d.closing??null,lines:(d.lines||[]).filter(x=>x&&(x.debit||x.credit)).map(x=>({date:isoFromAny(x.date)||x.date,desc:String(x.desc||"").slice(0,300),ref:String(x.ref||""),amount:r2(Math.abs(x.debit||x.credit)),dir:x.credit?"in":"out",balance:x.balance??null}))}; show();
+    }catch(err){ prev.textContent=aiErr(err); } };
+    ok.onclick=async()=>{ const month=$("#su-m",bg).value; if(!month){ prev.textContent="اختر الشهر"; return; }
+      const ex=(S.stmts||[]).find(s=>s.month===month); if(ex&&ex.status==="closed"){ prev.textContent="مطابقة هذا الشهر مُقفلة."; return; }
+      ok.disabled=true; try{ let attachments=[]; if(file&&ASSETS&&/\.(pdf|csv)$/i.test(file.name)){ const s=await storeAttachments([file],"كشف البنك"); attachments=s.out; }
+        const st={month,opening:parsed.opening,closing:parsed.closing,lines:parsed.lines.map((l,k)=>({...l,k})),status:"open",attachments:[...((ex&&ex.attachments)||[]),...attachments],fileName:file?file.name:""};
+        const n=autoMatch(st);
+        const id=await saveStmt(ex&&ex.id,st,(ex?"استبدال":"رفع")+" كشف البنك "+month+" — طابق تلقائياً "+n+" من "+st.lines.length);
+        close(); toast(`تمت المطابقة التلقائية لـ ${n} من ${st.lines.length} حركة`); go("stmt-"+id);
+      }catch(err){ ok.disabled=false; prev.textContent="تعذر الحفظ: "+(err.message||err); } };
+  });
+}
+function viewStmt(id){
+  const st=stmtById(id); if(!st) return `<div class="empty">جارٍ التحميل…</div>`;
+  const m=stmtSummary(st), closed=st.status==="closed", f=S.stmF||"todo";
+  const L=(st.lines||[]).filter(l=>f==="all"||(f==="todo"?!l.match&&!l.ignored:f==="ok"?l.match||l.ignored:true));
+  return `<div class="top"><div><h1>مطابقة البنك — ${esc(st.month)}</h1><p>${closed?`<span class="chip paid">مُقفلة</span> ${esc(st.closedBy||"")} ${st.closedAt?new Date(st.closedAt).toLocaleDateString("en-GB"):""}`:m.done?'<span class="chip issued">كل الحركات مطابقة — جاهزة للإقفال</span>':`<span class="chip pending">${m.unmatched.length} حركة غير مطابقة</span>`}</p></div>
+   <div class="actions"><a class="btn ghost" href="#bank">${IC.back}البنك</a>${!closed&&can("treasury")?`<button class="btn" id="stm-auto">مطابقة تلقائية</button>`:""}${MCP&&isAdmin()?`<button class="btn" id="stm-qbbal">رصيد QuickBooks</button>`:""}${!closed&&isAdmin()?`<button class="btn primary" id="stm-close" ${m.done?"":"disabled title=\"طابق كل الحركات أولاً\""}>${IC.check}إقفال المطابقة</button>`:""}${closed&&isSysAdmin()?`<button class="btn" id="stm-reopen">إعادة فتح</button>`:""}</div></div>
+  <div class="kpis mini" style="margin-bottom:12px">
+   <div class="kpi"><div class="l">رصيد أول الشهر</div><div class="v">${fmt(m.open)}</div></div>
+   <div class="kpi"><div class="l">إيداعات / سحوبات</div><div class="v" style="font-size:17px"><span style="color:var(--good)">${fmt(m.tin)}</span> / <span style="color:var(--bad)">${fmt(m.tout)}</span></div></div>
+   <div class="kpi"><div class="l">رصيد آخر الشهر (الكشف)</div><div class="v">${fmt(m.close)}</div>${Math.abs(m.diff)>0.01?`<div class="s" style="color:var(--bad)">لا يساوي أول + إيداعات − سحوبات (فرق ${fmt(m.diff)}) — حركة ناقصة من القراءة؟</div>`:'<div class="s">متسق مع الحركات</div>'}</div>
+   <div class="kpi"><div class="l">في النظام ولم تظهر في البنك</div><div class="v" style="${m.outstanding.length?"color:var(--c-line)":""}">${m.outstanding.length}</div><div class="s">شيكات/تحويلات معلّقة</div></div></div>
+  <p class="hint" id="stm-qbres"></p>
+  <div class="tabs" role="tablist">${[["todo",`غير مطابقة (${m.unmatched.length})`],["ok","مطابقة"],["all","الكل"]].map(([k,t])=>`<button role="tab" data-stmf="${k}" class="${f===k?"on":""}">${t}</button>`).join("")}</div>
+  ${L.length?`<div class="tw"><table class="t"><thead><tr><th>التاريخ</th><th>البيان في الكشف</th><th class="n">إيداع</th><th class="n">سحب</th><th>المقابل في النظام</th><th></th></tr></thead><tbody>
+   ${L.map(l=>`<tr><td class="num">${dmy(l.date)}</td><td dir="auto" style="max-width:340px">${esc(l.desc)}${l.ref?` <span class="code">${esc(l.ref)}</span>`:""}${l.guess?' <span class="tag" title="الاتجاه مستنتج — تأكد منه">؟</span>':""}</td><td class="n" style="color:var(--good)">${l.dir==="in"?fmt(l.amount):""}</td><td class="n" style="color:var(--bad)">${l.dir==="out"?fmt(l.amount):""}</td>
+     <td>${l.match?`<span class="chip paid">✓</span> <span class="hint">${esc(l.match.label||"")}</span>`:l.ignored?`<span class="chip cancelled">مستبعدة</span> <span class="hint">${esc(l.ignored)}</span>`:'<span class="chip pending">غير مطابقة</span>'}</td>
+     <td style="white-space:nowrap">${closed||!can("treasury")?"":l.match||l.ignored?`<button class="btn sm" data-sun="${l.k}">فك</button>`:`<button class="btn sm" data-smatch="${l.k}">مطابقة</button> <button class="btn sm primary" data-svch="${l.k}">${l.dir==="in"?"سند قبض":"سند صرف"}</button> <button class="iconbtn" data-sflip="${l.k}" title="عكس الاتجاه (إيداع/سحب)">⇄</button> <button class="iconbtn" data-signore="${l.k}" title="استبعاد (تحويل داخلي مثلاً)">${IC.x||"×"}</button>`}</td></tr>`).join("")}
+  </tbody></table></div>`:`<div class="empty"><b>${f==="todo"?"كل الحركات مطابقة 👍":"لا حركات"}</b></div>`}
+  ${m.outstanding.length?`<div class="panel" style="margin-top:14px"><h2>مسجّلة في النظام ولم تظهر في كشف البنك</h2><p class="hint">غالباً شيكات لم تُصرف بعد أو تحويلات في الطريق، أو تحصيل سُجّل بطريقة خطأ (نقداً بدل تحويل).</p>
+   <div class="tw"><table class="t"><thead><tr><th>التاريخ</th><th>الحركة</th><th class="n">المبلغ</th><th></th></tr></thead><tbody>${m.outstanding.map(x=>`<tr><td class="num">${dmy(x.date)}</td><td><a href="${esc(x.href)}">${esc(x.label)}</a>${x.pending?' <span class="tag">غير معتمد</span>':""}</td><td class="n" style="color:${x.dir==="in"?"var(--good)":"var(--bad)"}">${x.dir==="in"?"+":"−"}${fmt(x.amount)}</td><td></td></tr>`).join("")}</tbody></table></div></div>`:""}
+  ${(st.attachments||[]).length?`<p class="hint" style="margin-top:10px">ملف الكشف: ${st.attachments.map(a=>`<a href="${esc(attUrl(a))}" target="_blank" rel="noopener">${esc(a.name)}</a>`).join("، ")}</p>`:""}`;
+}
+function bindStmt(){
+  const st=stmtById(S.route.arg); if(!st) return;
+  const upd=async(fn,action)=>{ const s=clone(stmtById(st.id)); fn(s); await saveStmt(st.id,{lines:s.lines},action); };
+  $$("[data-stmf]").forEach(b=>b.onclick=()=>{ S.stmF=b.dataset.stmf; render(); });
+  const a=$("#stm-auto"); if(a) a.onclick=async()=>{ const s=clone(stmtById(st.id)); const n=autoMatch(s); await saveStmt(st.id,{lines:s.lines},"مطابقة تلقائية — "+n); toast(n?`طوبقت ${n} حركة`:"لا توجد مطابقات جديدة"); };
+  $$("[data-sun]").forEach(b=>b.onclick=()=>upd(s=>{ const l=s.lines.find(x=>x.k==b.dataset.sun); delete l.match; delete l.ignored; },"فك مطابقة"));
+  $$("[data-sflip]").forEach(b=>b.onclick=()=>upd(s=>{ const l=s.lines.find(x=>x.k==b.dataset.sflip); l.dir=l.dir==="in"?"out":"in"; l.guess=false; },"تصحيح اتجاه حركة"));
+  $$("[data-signore]").forEach(b=>b.onclick=()=>confirmBox("سبب استبعاد الحركة من المطابقة (مثلاً: تحويل بين حسابات الشركة):","استبعاد",reason=>upd(s=>{ s.lines.find(x=>x.k==b.dataset.signore).ignored=reason||"مستبعدة"; },"استبعاد حركة — "+reason),false,true));
+  $$("[data-svch]").forEach(b=>b.onclick=()=>{ const l=stmtById(st.id).lines.find(x=>x.k==b.dataset.svch);
+    vchForm(l.dir==="in"?"receipt":"payment",null,{date:l.date,amount:l.amount,fund:"bank",method:"تحويل بنكي",desc:l.desc,ref:l.ref||"",bankLine:{stmt:st.id,k:l.k},...(/charge|fee|commission|رسوم|عمولة/i.test(l.desc)?{accountId:"63",party:"البنك",desc:"رسوم بنكية — "+l.desc}:{})},
+      async vid=>{ const v=vchById(vid)||{no:""}; await upd(s=>{ s.lines.find(x=>x.k===l.k).match={key:"v:"+vid,label:VCH_T[l.dir==="in"?"receipt":"payment"].ar+" "+(v.no||"")}; },"إنشاء سند من حركة بنك"); }); });
+  $$("[data-smatch]").forEach(b=>b.onclick=()=>{ const l=stmtById(st.id).lines.find(x=>x.k==b.dataset.smatch), used=matchedKeys();
+    const C=bankBookItems().filter(x=>!used.has(x.key)&&x.dir===l.dir).sort((p,q)=>Math.abs(p.amount-l.amount)-Math.abs(q.amount-l.amount)||dayDiff(p.date,l.date)-dayDiff(q.date,l.date)).slice(0,25);
+    modal(`<h3>مطابقة: ${l.dir==="in"?"إيداع":"سحب"} ${fmt(l.amount)} — ${dmy(l.date)}</h3><p class="hint" dir="auto">${esc(l.desc)}</p>
+     ${C.length?`<div class="checkl">${C.map(x=>`<label><input type="radio" name="smc" value="${esc(x.key)}"><span>${esc(x.label)}</span><span class="num">${dmy(x.date)}</span><b class="num" style="${Math.abs(x.amount-l.amount)<0.01?"color:var(--good)":""}">${fmt(x.amount)}</b></label>`).join("")}</div>`:'<p class="hint">لا توجد حركات في النظام بنفس الاتجاه — أنشئ سنداً بدلاً من ذلك.</p>'}
+     <div class="foot"><button class="btn" data-close>إلغاء</button><button class="btn primary" id="smc-ok">مطابقة</button></div>`,(bg,close)=>{
+      $("#smc-ok",bg).onclick=async()=>{ const k=bg.querySelector("input[name=smc]:checked")?.value; if(!k){ toast("اختر حركة"); return; } const x=C.find(y=>y.key===k);
+        if(Math.abs(x.amount-l.amount)>0.01&&!confirm(`المبلغ مختلف (${fmt(x.amount)} مقابل ${fmt(l.amount)}). مطابقة رغم ذلك؟`)) return;
+        close(); await upd(s=>{ s.lines.find(y=>y.k===l.k).match={key:k,label:x.label}; },"مطابقة يدوية"); }; }); });
+  const c=$("#stm-close"); if(c) c.onclick=()=>{ const m=stmtSummary(stmtById(st.id)); confirmBox(`إقفال مطابقة ${st.month}؟ رصيد آخر الشهر حسب الكشف ${fmt(m.close)} ر.ق.${m.outstanding.length?` يوجد ${m.outstanding.length} حركة في النظام لم تظهر في البنك وستُرحّل للشهر التالي.`:""}`,"إقفال",async()=>{ await saveStmt(st.id,{status:"closed",closedBy:actor(),closedAt:new Date().toISOString(),closingBook:m.close},"إقفال مطابقة البنك "+st.month); toast("تم إقفال المطابقة"); }); };
+  const ro=$("#stm-reopen"); if(ro) ro.onclick=()=>confirmBox("إعادة فتح المطابقة؟","إعادة فتح",async()=>{ await saveStmt(st.id,{status:"open"},"إعادة فتح مطابقة "+st.month); });
+  const qb=$("#stm-qbbal"); if(qb) qb.onclick=async()=>{ const r=$("#stm-qbres"); r.textContent="جارٍ القراءة من QuickBooks…"; try{
+      const p=await mcpCall(SRV.qb,"reports_balance_sheet",{period:{as_of:lastDayOf(st.month)}}).catch(()=>null);
+      const a=arrOf(await mcpCall(SRV.qb,"accounts_search",{ids:[qbFundId("bank")]}))[0];
+      const m=stmtSummary(stmtById(st.id)); let bal=null;
+      if(p){ const find=o=>{ if(!o||typeof o!=="object") return null; if(Array.isArray(o)){ for(const x of o){ const f=find(x); if(f!=null) return f; } return null; } const lab=JSON.stringify(o.cells||o.label||o.name||"").toLowerCase(); if((o.account_id===qbFundId("bank")||/bank account/.test(lab))&&(o.value!=null||o.amount!=null)) return Number(o.value??o.amount); for(const k in o){ const f=find(o[k]); if(f!=null) return f; } return null; }; bal=find(p); }
+      r.innerHTML=bal!=null?`رصيد البنك في QuickBooks في ${dmy(lastDayOf(st.month))}: <b>${fmt(bal)}</b> — الكشف ${fmt(m.close)} — الفرق <b style="color:${Math.abs(bal-m.close)>0.01?"var(--bad)":"var(--good)"}">${fmt(r2(m.close-bal))}</b>${Math.abs(bal-m.close)>0.01?" (سندات لم تُرحّل أو حركات ناقصة في QuickBooks)":""}`
+        :`الرصيد الحالي في QuickBooks: <b>${fmt(a?.current_balance)}</b> (يشمل حركات بعد ${st.month})`;
+    }catch(err){ r.textContent="تعذر: "+mcpErr(err); } };
+}
+
 /* ---------------- events ---------------- */
 function bind(){
   const r=S.route.name;
@@ -3137,6 +3533,10 @@ function bind(){
   if(r==="customer") bindCustomer();
   if(r==="config") bindSettings();
   if(r==="automation") bindAutomation();
+  if(r==="treasury") bindTreasury();
+  if(r==="vch") bindVoucher();
+  if(r==="bank") bindBank();
+  if(r==="stmt") bindStmt();
   if(r==="lpos") bindLpos();
   if(r==="lpo") bindLpo();
   if(r==="audit"){ liveInput("#aud-q",v=>S.auditQ=v); const b=$("#aud-reload"); b&&(b.onclick=()=>{AUDIT=null; render();}); }
@@ -3316,7 +3716,7 @@ function bindSettings(){
   const rs=$("#s-reset"); if(rs) rs.onclick=()=>confirmBox("استعادة نصوص النماذج الافتراضية؟ (لا تتغير بيانات الشركة والمستخدمين)","استعادة",async()=>{ const st=clone(S.settings); st.tpl=clone(DEFAULT_SETTINGS.tpl); await Store.saveSettings(st); S.settings=st; await audit("استعادة النصوص الافتراضية","settings"); toast("تمت الاستعادة"); $("#editor-form")?.remove(); render(); });
   const userModal=(u)=>modal(`<h3>${u?"تعديل المستخدم":"مستخدم جديد"}</h3><div class="grid g2">
     <label class="f">اسم المستخدم (إنجليزي)<input class="i ltr" id="nu-u" value="${esc(u?.u||"")}"></label><label class="f">الاسم الظاهر<input class="i" id="nu-n" value="${esc(u?.name||"")}"></label>
-    <label class="f">الدور<select class="i" id="nu-r" ${u&&u.u===actor()?"disabled":""}><option value="accountant" ${u?.role==="accountant"?"selected":""}>محاسب</option><option value="admin" ${u?.role==="admin"?"selected":""}>الإدارة (Admin / CEO)</option></select></label>
+    <label class="f">الدور<select class="i" id="nu-r" ${u&&u.u===actor()?"disabled":""}><option value="accountant" ${u?.role==="accountant"?"selected":""}>محاسب — إدخال الفواتير والتحصيل والسندات</option><option value="manager" ${u?.role==="manager"?"selected":""}>المدير — الاعتماد والإلغاء والتقارير</option><option value="admin" ${u?.role==="admin"?"selected":""}>مسؤول النظام (Admin) — كل الصلاحيات والمستخدمين</option></select></label>
     <label class="f">${u?"كلمة مرور جديدة (اتركها فارغة للإبقاء)":"كلمة المرور (8 أحرف على الأقل)"}<input class="i ltr" type="password" id="nu-p" autocomplete="new-password"></label></div>
     <label class="chk" style="margin-top:10px"><input type="checkbox" id="nu-m" ${!u||u.mustChange?"checked":""}>يطلب تغيير كلمة المرور عند الدخول التالي</label>
     <div class="foot"><button class="btn" data-close>إلغاء</button><button class="btn primary" id="nu-ok">حفظ</button></div>`,(bg)=>{
@@ -3340,7 +3740,7 @@ function bindSettings(){
     if(u.active!==false && u.role==="admin" && allUsers().filter(x=>x.role==="admin"&&x.active!==false).length<=1){ toast("لا يمكن إيقاف آخر حساب إدارة"); return; }
     u.active = u.active===false; try{ await saveUser(u.u,u); await audit(u.active?"تفعيل مستخدم":"إيقاف مستخدم", u.u); $("#editor-form")?.remove(); render(); }catch(e){ toast("تعذر الحفظ"); } });
   $("#bk-exp").onclick=()=>downloadBackup().catch(e=>toast("تعذر: "+(e.message||e)));
-  if(window.__SERVER__&&isAdmin()){
+  if(window.__SERVER__&&isSysAdmin()){
     const box=$("#srv-bk"), list=()=>SRV_API("GET","/api/backups").then(j=>{ if(box) box.innerHTML=j.files.length?j.files.slice(0,10).map(f=>`<a class="btn sm" href="/api/backups/${esc(f.name)}" download>${esc(f.name.slice(8,18))}</a>`).join(" "):"لا توجد نسخ بعد."; }).catch(()=>{ if(box) box.textContent="تعذر قراءة قائمة النسخ"; });
     list(); const bn=$("#srv-bk-now"); if(bn) bn.onclick=async()=>{ bn.disabled=true; try{ await SRV_API("POST","/api/backups/now"); toast("تم أخذ نسخة على السيرفر"); list(); }catch(e){ toast("تعذر: "+e.message); } bn.disabled=false; };
   }
@@ -3363,6 +3763,8 @@ function bindSettings(){
       for(const i of d.invoices||[]){ const {id,...x}=i; if(okId(id)){ await Store.save("invoices",id,x); n++; } }
       for(const c of d.cheques||[]){ const {id,...x}=c; if(okId(id)){ await Store.save("cheques",id,x); n++; } }
       for(const c of d.lpos||[]){ const {id,...x}=c; if(okId(id)){ await Store.save("lpos",id,x); n++; } }
+      for(const c of d.vouchers||[]){ const {id,...x}=c; if(okId(id)){ await Store.save("vouchers",id,x); n++; } }
+      for(const c of d.bankstmts||[]){ const {id,...x}=c; if(okId(id)){ await Store.save("bankstmts",id,x); n++; } }
       for(const t of d.chequeTemplates||[]){ const {id,...x}=t; if(okId(id)){ await Store.save("templates",id,x); n++; } }
       if(d.chequeConfig&&S.mode==="cloud"){ try{ await DB.doc("config/main").set(d.chequeConfig); }catch(e){} }
       if(d.settings&&S.isPlatformAdmin){ const st=deepMerge(S.settings,d.settings); delete st.users; await Store.saveSettings(st); }
