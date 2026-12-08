@@ -1725,6 +1725,7 @@ function viewEditor(id, kind){
       <label class="f">موقع المشروع (Located)<input class="i ltr" id="e-loc" value="${esc(e.location)}" list="dl-loc" placeholder="Zone 1 In MOEHE Building Fabric Project"></label>
       <label class="f">المدرسة / الموقع (School / Site)<input class="i ltr" id="e-site" value="${esc(e.site)}" list="dl-site" placeholder="Hassan ibn Thabit Secondary School for Boys"></label>
       <label class="f">تاريخ إنجاز الأعمال<input type="date" class="i" id="e-comp" value="${esc(e.completedDate||"")}"></label>
+      <label class="f">شهر الخدمة (للعقود الشهرية)<input type="month" class="i" id="e-period" value="${esc(e.period||(e.contractRoot||e.contract?periodOf(e):""))}"></label>
       <label class="f">مدة احتجاز المحتجزات (بالأشهر)<input class="i ltr" id="e-retm" value="${esc(e.retentionMonths??12)}" inputmode="numeric" title="تُحسب من تاريخ إنجاز الأعمال، ويُنبَّه عند انتهائها"></label>
       <label class="f">مدة الضمان (بالأشهر)<input class="i ltr" id="e-wm" value="${esc(e.warrantyMonths??12)}" inputmode="numeric"></label>
       <label class="f">نموذج الضمان<select class="i" id="e-wt"><option value="auto" ${(!e.warrantyType||e.warrantyType==="auto")?"selected":""}>تلقائي حسب نوع الأعمال</option>${Object.entries(S.settings.tpl.warranty).map(([k,v])=>`<option value="${k}" ${e.warrantyType===k?"selected":""}>${esc(v.label)}</option>`).join("")}</select></label>
@@ -1768,6 +1769,7 @@ function readEditor(){
   const v=id=>{const el=$("#"+id); return el?el.value:undefined;};
   const set=(k,val)=>{ if(val!==undefined) ED[k]=val; };
   set("date",v("e-date")); set("typeOfWorks",v("e-tow")?.trim()); set("ref",v("e-ref")?.trim()); set("workOrder",v("e-wo")?.trim());
+  if(v("e-period")!==undefined) ED.period=v("e-period")||null;
   set("location",v("e-loc")?.trim()); set("site",v("e-site")?.trim()); set("completedDate",v("e-comp")); set("worksList",v("e-wl")?.trim());
   if(v("e-retm")!==undefined) ED.retentionMonths=Math.max(0,parseInt(v("e-retm"),10)||0)||12;
   set("warrantyType",v("e-wt")); set("notes",v("e-notes")); set("purpose",v("e-purpose")?.trim()); set("coverStyle",v("e-cov"));
@@ -1817,7 +1819,7 @@ async function saveEditor(mode){
   try{
     const now=new Date().toISOString();
     if(locked){
-      const keep=["retentionMonths","typeOfWorks","ref","workOrder","location","site","completedDate","warrantyMonths","warrantyType","worksList","notes","stamp","coverStyle","purpose"];
+      const keep=["period","attachments","retentionMonths","typeOfWorks","ref","workOrder","location","site","completedDate","warrantyMonths","warrantyType","worksList","notes","stamp","coverStyle","purpose"];
       const data={...orig}; delete data.id; keep.forEach(k=>{ if(ED[k]!==undefined) data[k]=ED[k]; }); data.warranty=warrantyText(data); data.updatedAt=now; data.updatedBy=actor();
       data.history=[...(orig.history||[]),{at:now,by:actor(),action:"تعديل بيانات المشروع/الطباعة"}].slice(-40);
       await Store.save("invoices",id0,data); await audit("تعديل بيانات فاتورة معتمدة", orig.no);
@@ -2777,7 +2779,7 @@ function checkInvoice(i){
   const dup=others.find(x=>x.customerId===i.customerId&&x.date&&i.date&&dDays(x.date,i.date)<=60&&Math.abs(calc(x).total-c.total)<0.5);
   if(dup) add("warn",`مطابقة في العميل والمبلغ لفاتورة ${dispNo(dup)} بتاريخ ${dmy(dup.date)} — تأكد أنها ليست مكررة`);
   if(i.workOrder){ const wo=others.filter(x=>(x.workOrder||"").trim().toLowerCase()===i.workOrder.trim().toLowerCase()&&x.customerId===i.customerId); if(wo.length&&!i.contractRoot&&!i.repeatOf) add("warn",`أمر العمل ${i.workOrder} مستخدم في ${wo.slice(0,3).map(dispNo).join("، ")}`); }
-  if(i.contractRoot){ const sm=others.find(x=>x.contractRoot===i.contractRoot&&ym(x.date)===ym(i.date)); if(sm) add("warn",`يوجد للعقد الشهري نفسه فاتورة في نفس الشهر: ${dispNo(sm)}`); }
+  if(i.contractRoot){ const sm=others.find(x=>x.contractRoot===i.contractRoot&&periodOf(x)===periodOf(i)); if(sm) add("warn",`يوجد للعقد الشهري نفسه فاتورة في نفس الشهر: ${dispNo(sm)}`); }
   const hist=S.invoices.filter(x=>x.id!==i.id&&inAccounts(x)&&x.customerId===i.customerId).map(x=>calc(x).total).filter(v=>v>0);
   if(hist.length>=5){ const m=median(hist); if(m>0&&c.total>m*3) add("warn",`القيمة ${fmt0(c.total)} أعلى بكثير من المعتاد لهذا العميل (الوسيط ${fmt0(m)})`); if(m>0&&c.total>0&&c.total<m*0.15) add("info",`القيمة أقل بكثير من المعتاد لهذا العميل (الوسيط ${fmt0(m)})`); }
   const dsc=discAmt(i,c.sub); if(c.sub>0&&i.discType!=="retention"&&dsc/c.sub>0.15) add("warn",`الخصم ${Math.round(dsc/c.sub*100)}% من المجموع`);
@@ -2859,11 +2861,32 @@ ${$("#cv-hint",bg).value.trim()?"Extra instruction from the user (may be Arabic)
 
 /* ---------------- 5) monthly contracts (automatic drafts) ---------------- */
 const contractRoots = () => S.invoices.filter(i=>i.contract&&i.contract.on&&i.status!=="cancelled");
+/* The month an invoice covers ("service month"), which can differ from its issue date
+   (e.g. October maintenance invoiced on 1 November). Explicit field first, then the month written
+   in the invoice's first lines ("2026-10-01", "October 2026"), then the issue date. */
+function periodOf(i){
+  if(!i) return "";
+  if(/^\d{4}-\d{2}$/.test(i.period||"")) return i.period;
+  for(const l of (i.lines||[]).slice(0,3)){ const t=String(l.desc||"");
+    let m=t.match(/^\s*(\d{4})-(\d{2})-\d{2}(\s+00:00:00)?\s*$/); if(m) return m[1]+"-"+m[2];
+    m=t.match(new RegExp("\\b("+MONTHS_EN.join("|")+")\\s*[-,/]?\\s*(20\\d\\d)\\b","i")); if(m){ const k=MONTHS_EN.findIndex(x=>x.toLowerCase()===m[1].toLowerCase()); return m[2]+"-"+String(k+1).padStart(2,"0"); } }
+  return ym(i.date);
+}
+const lastDayOf = m => contractDate(m,31);
+/* texts of a contract draft for service month m, copied from invoice src */
+function contractTexts(n, src, m, shift){
+  const from=periodOf(src)+"-15", to=m+"-15", [y,mo]=m.split("-").map(Number), label=`For the month of ${MONTHS_EN[mo-1]} ${y}`;
+  n.lines=(n.lines||[]).map(l=>{ let d=String(l.desc||"");
+    if(/^\s*\d{4}-\d{2}-\d{2}(\s+00:00:00)?\s*$/.test(d)) d=label; else if(shift) d=shiftMonthText(d,from,to);
+    return {...l,desc:d}; });
+  if(shift){ n.worksList=shiftMonthText(n.worksList||"",from,to); n.purpose=shiftMonthText(n.purpose||"",from,to); }
+  n.period=m; return n;
+}
 const contractChain = root => S.invoices.filter(x=>x.id===root.id||x.contractRoot===root.id).filter(x=>x.status!=="cancelled").sort((a,b)=>(a.date||"").localeCompare(b.date||""));
 const addYm = (m,n) => { const [y,mo]=m.split("-").map(Number); const d=new Date(y,mo-1+n,1); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0"); };
 function contractDate(month, day){ const [y,m]=month.split("-").map(Number); const last=new Date(y,m,0).getDate(); return `${month}-${String(Math.min(Math.max(1,day||1),last)).padStart(2,"0")}`; }
 function contractDue(root){
-  const c=root.contract, cur=ym(todayISO()), out=[]; let m=addYm(c.lastMonth||ym(root.date),1);
+  const c=root.contract, cur=ym(todayISO()), out=[]; let m=addYm(c.lastMonth||periodOf(root),1);
   while(m<=cur && out.length<3){ const d=contractDate(m,c.day); if(d<=todayISO() && (!c.until||m<=c.until)) out.push(m); m=addYm(m,1); }
   return out;
 }
@@ -2871,10 +2894,10 @@ async function generateContract(root){
   const made=[]; const months=contractDue(root);
   for(const m of months){
     const chain=contractChain(root);
-    if(chain.some(x=>ym(x.date)===m) || ((root.site||root.typeOfWorks)&&S.invoices.some(x=>x.status!=="cancelled"&&x.kind===root.kind&&x.customerId===root.customerId&&(x.site||"")===(root.site||"")&&(x.typeOfWorks||"")===(root.typeOfWorks||"")&&ym(x.date)===m&&x.id!==root.id))){ continue; }
-    const src=chain[chain.length-1]||root, d=contractDate(m,root.contract.day);
-    const n=repeatDraft(src,d,root.contract.shift!==false); const now=new Date().toISOString();
-    const data=buildRecord(n); Object.assign(data,{status:"draft",contractRoot:root.id,autoGenerated:true,createdAt:now,createdBy:actor()||"auto",updatedAt:now,updatedBy:actor()||"auto",history:[{at:now,by:actor()||"auto",action:"مسودة تلقائية من العقد الشهري ("+m+")"}]});
+    if(chain.some(x=>periodOf(x)===m) || ((root.site||root.typeOfWorks)&&S.invoices.some(x=>x.status!=="cancelled"&&x.kind===root.kind&&x.customerId===root.customerId&&(x.site||"")===(root.site||"")&&(x.typeOfWorks||"")===(root.typeOfWorks||"")&&periodOf(x)===m&&x.id!==root.id))){ continue; }
+    const src=chain[chain.length-1]||root;
+    const n=contractTexts(repeatDraft(src,todayISO(),false),src,m,root.contract.shift!==false); n.completedDate=lastDayOf(m); const now=new Date().toISOString();
+    const data=buildRecord(n); Object.assign(data,{status:"draft",contractRoot:root.id,autoGenerated:true,createdAt:now,createdBy:actor()||"auto",updatedAt:now,updatedBy:actor()||"auto",history:[{at:now,by:actor()||"auto",action:"مسودة تلقائية من العقد الشهري — عن شهر "+MONTH_AR(m)}]});
     delete data.contract; const id=uid("inv"); await Store.save("invoices",id,data); made.push(id);
   }
   if(months.length){ const fresh=invById(root.id)||root; await patchInvoice(root.id,{contract:{...fresh.contract,lastMonth:months[months.length-1]}},"العقد الشهري: آخر شهر "+months[months.length-1]); }
@@ -2897,7 +2920,7 @@ function contractPanel(i){
   if(root) return `<div class="panel"><h2>العقد الشهري</h2><p class="hint">هذه الفاتورة ضمن العقد الشهري الأصلي <a class="code" href="#inv-${esc(root.id)}">${esc(dispNo(root))}</a>.${i.autoGenerated?" أُنشئت تلقائياً.":""}</p></div>`;
   const c=i.contract||{};
   return `<div class="panel"><h2>العقد الشهري ${c.on?'<span class="chip paid">مفعّل</span>':""}</h2>
-   <p class="hint">${c.on?`تُنشأ تلقائياً مسودة جديدة يوم ${c.day||1} من كل شهر (آخر شهر: ${esc(c.lastMonth||ym(i.date))}${c.until?" — حتى "+esc(c.until):""}). المسودة تنتظر المراجعة والاعتماد.`:"للعقود الشهرية (صيانة، تنظيف، زراعة…): يُنشئ النظام مسودة الشهر التالي تلقائياً بنفس العميل والبنود مع تحديث اسم الشهر."}</p>
+   <p class="hint">${c.on?`تُنشأ تلقائياً مسودة جديدة يوم ${c.day||1} من كل شهر (آخر شهر خدمة: ${esc(c.lastMonth||periodOf(i))}${c.until?" — حتى "+esc(c.until):""}). المسودة تنتظر المراجعة والاعتماد.`:"للعقود الشهرية (صيانة، تنظيف، زراعة…): يُنشئ النظام مسودة الشهر التالي تلقائياً بنفس العميل والبنود مع تحديث اسم الشهر."}</p>
    <button class="btn sm ${c.on?"":"primary"}" id="ct-set">${c.on?"تعديل / إيقاف":"تفعيل كعقد شهري"}</button></div>`;
 }
 function contractModal(i){
@@ -2906,11 +2929,12 @@ function contractModal(i){
    <div class="grid g2"><label class="f">يوم إنشاء المسودة من كل شهر<input class="i ltr" id="ct-day" inputmode="numeric" value="${esc(c.day||28)}"></label>
    <label class="f">ينتهي العقد بعد شهر (اختياري)<input type="month" class="i" id="ct-until" value="${esc(c.until||"")}"></label></div>
    <label class="chk" style="margin-top:10px"><input type="checkbox" id="ct-shift" ${c.shift===false?"":"checked"}>تحديث اسم الشهر في وصف البنود تلقائياً</label>
-   <label class="f" style="margin-top:10px">أول شهر تُنشأ له مسودة تلقائية<input type="month" class="i" id="ct-first" value="${esc(addYm(c.lastMonth||(addYm(ym(i.date),1)<ym(todayISO())?addYm(ym(todayISO()),-1):ym(i.date)),1))}"></label>
+   <p class="hint" style="margin:10px 0 0">هذه الفاتورة عن شهر <b>${esc(MONTH_AR(periodOf(i)))}</b>. المسودة الجديدة تُعدّ عن الشهر التالي وتأخذ تاريخ يوم إعدادها.</p>
+   <label class="f" style="margin-top:10px">أول شهر خدمة تُنشأ له مسودة تلقائية<input type="month" class="i" id="ct-first" value="${esc(addYm(c.lastMonth||periodOf(i),1))}"></label>
    <p class="hint">تُنشأ المسودة عند أول دخول لأي مستخدم بعد يوم الاستحقاق، ولا تُنشأ إن وُجدت فاتورة لنفس العميل والموقع ونوع الأعمال في ذلك الشهر.</p>
    <div class="foot"><button class="btn" data-close>إلغاء</button>${c.on?'<button class="btn danger" id="ct-off">إيقاف العقد</button>':""}<button class="btn primary" id="ct-ok">حفظ وتفعيل</button></div>`,(bg,close)=>{
     $("#ct-ok",bg).onclick=async()=>{ const day=Math.min(28,Math.max(1,parseInt($("#ct-day",bg).value,10)||1));
-      await patchInvoice(i.id,{contract:{on:true,day,shift:$("#ct-shift",bg).checked,until:$("#ct-until",bg).value||"",lastMonth:addYm($("#ct-first",bg).value||addYm(ym(i.date),1),-1),since:c.since||new Date().toISOString(),by:actor()}},"تفعيل عقد شهري (يوم "+day+")"); close(); toast("تم تفعيل العقد الشهري");
+      await patchInvoice(i.id,{contract:{on:true,day,shift:$("#ct-shift",bg).checked,until:$("#ct-until",bg).value||"",lastMonth:addYm($("#ct-first",bg).value||addYm(periodOf(i),1),-1),since:c.since||new Date().toISOString(),by:actor()}},"تفعيل عقد شهري (يوم "+day+")"); close(); toast("تم تفعيل العقد الشهري");
       const n=await runContracts(false); if(n) render(); };
     const off=$("#ct-off",bg); if(off) off.onclick=async()=>{ await patchInvoice(i.id,{contract:{...c,on:false}},"إيقاف العقد الشهري"); close(); toast("تم إيقاف العقد"); };
   });
@@ -3280,8 +3304,8 @@ function docCredit(i, o){
 const remindDay = () => Math.min(28,Math.max(1,Number((S.settings.auto||{}).contractRemindDay)||28));
 const MONTH_AR = m => { const [y,mo]=m.split("-").map(Number); return MONTHS_AR[mo-1]+" "+y; };
 function contractMonthRows(month){
-  return contractRoots().filter(r=>month>=ym(r.date) && (!r.contract.until||month<=r.contract.until)).map(r=>{
-    const inv=contractChain(r).find(x=>ym(x.date)===month); const st=!inv?"missing":inv.status==="issued"?"done":inv.status;
+  return contractRoots().filter(r=>month>=periodOf(r) && (!r.contract.until||month<=r.contract.until)).map(r=>{
+    const inv=contractChain(r).find(x=>periodOf(x)===month); const st=!inv?"missing":inv.status==="issued"?"done":inv.status;
     return {r,inv,st,month};
   });
 }
@@ -3307,10 +3331,10 @@ function contractBanner(){
     <div class="hint" style="margin-top:4px">يظهر هذا التذكير من يوم ${remindDay()} كل شهر حتى تُعتمد كل فواتير العقود الشهرية.</div></div>`;
 }
 async function makeContractDraft(root, m){
-  const chain=contractChain(root); if(chain.some(x=>ym(x.date)===m)) return null;
-  const src=chain[chain.length-1]||root, d=contractDate(m,root.contract.day);
-  const n=repeatDraft(src,d,root.contract.shift!==false); const now=new Date().toISOString();
-  const data=buildRecord(n); Object.assign(data,{status:"draft",contractRoot:root.id,autoGenerated:true,createdAt:now,createdBy:actor()||"auto",updatedAt:now,updatedBy:actor()||"auto",history:[{at:now,by:actor()||"auto",action:"مسودة من العقد الشهري ("+m+")"}]});
+  const chain=contractChain(root); if(chain.some(x=>periodOf(x)===m)) return null;
+  const src=chain[chain.length-1]||root;
+  const n=contractTexts(repeatDraft(src,todayISO(),false),src,m,root.contract.shift!==false); n.completedDate=lastDayOf(m); const now=new Date().toISOString();
+  const data=buildRecord(n); Object.assign(data,{status:"draft",contractRoot:root.id,autoGenerated:true,createdAt:now,createdBy:actor()||"auto",updatedAt:now,updatedBy:actor()||"auto",history:[{at:now,by:actor()||"auto",action:"مسودة من العقد الشهري — عن شهر "+MONTH_AR(m)}]});
   delete data.contract; const id=uid("inv"); await Store.save("invoices",id,data);
   const fresh=invById(root.id)||root; if(!fresh.contract.lastMonth||fresh.contract.lastMonth<m) await patchInvoice(root.id,{contract:{...fresh.contract,lastMonth:m}},"العقد الشهري: آخر شهر "+m);
   return id;
