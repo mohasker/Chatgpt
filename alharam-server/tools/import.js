@@ -17,7 +17,7 @@ const ID = /^[A-Za-z0-9_\-.~:@+]{1,200}$/;
 let n = 0;
 db.exec('BEGIN');
 const put = (col, rows) => { for (const r of rows || []) { const { id, ...x } = r; if (!ID.test(String(id))) { console.warn('skip id', col, id); continue; } writeDoc(col, id, x, 'import'); n++; } };
-put('customers', d.customers); put('invoices', d.invoices); put('lpos', d.lpos); put('vouchers', d.vouchers); put('bankstmts', d.bankstmts); put('cheques', d.cheques); put('templates', d.chequeTemplates);
+put('customers', d.customers); put('invoices', d.invoices); put('lpos', d.lpos); put('vouchers', d.vouchers); put('bankstmts', d.bankstmts); put('recons', d.recons); put('cheques', d.cheques); put('templates', d.chequeTemplates);
 if (d.settings) { const s = { ...d.settings }; delete s.users; writeDoc('settings', 'main', s, 'import'); n++; }
 for (const [k, v] of Object.entries(d.counters || {})) { writeDoc('counters', k, v, 'import'); n++; }
 for (const [k, v] of Object.entries(d.meta || {})) { writeDoc('meta', k, v, 'import'); n++; }

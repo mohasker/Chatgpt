@@ -968,7 +968,7 @@ const S = {
   repTab:"register", rep:{from:"",to:"",customer:"",status:"",kind:"accounts",group:"month"},
   reg:{type:"", q:""}, custQ:"",
   doc:{lang:"en", style:"detailed", stamp:null},
-  meta:{}, ai:{}, chqs:null, qbMonth:"", lpos:[], lpoTab:"active", vouchers:[], stmts:[]
+  meta:{}, ai:{}, chqs:null, qbMonth:"", lpos:[], lpoTab:"active", vouchers:[], stmts:[], recons:[]
 };
 let DB=null, USER=null, DL=null, MCP=null, SAMPLE=null, DICT=null, ASSETS=null;
 function allUsers(){ const m={}; for(const u of DEFAULT_USERS) m[u.u]={...u, builtin:true}; for(const [id,u] of Object.entries(S.users||{})) m[id]={...(m[id]||{}), ...u, u:id, builtin:false}; return Object.values(m); }
@@ -1110,7 +1110,7 @@ function localLoad(){
   S.invoices=Object.entries(d.invoices||{}).map(([id,v])=>({...v,id}));
   S.customers=Object.entries(d.customers||{}).map(([id,v])=>({...v,id}));
   S.settings=deepMerge(DEFAULT_SETTINGS, d.settings||{});
-  S.counters=d.counters||{}; S.users=d.users||{}; S.meta=d.meta||{}; S.lpos=Object.entries(d.lpos||{}).map(([id,v])=>({...v,id})); S.vouchers=Object.entries(d.vouchers||{}).map(([id,v])=>({...v,id})); S.stmts=Object.entries(d.bankstmts||{}).map(([id,v])=>({...v,id}));
+  S.counters=d.counters||{}; S.users=d.users||{}; S.meta=d.meta||{}; S.lpos=Object.entries(d.lpos||{}).map(([id,v])=>({...v,id})); S.vouchers=Object.entries(d.vouchers||{}).map(([id,v])=>({...v,id})); S.stmts=Object.entries(d.bankstmts||{}).map(([id,v])=>({...v,id})); S.recons=Object.entries(d.recons||{}).map(([id,v])=>({...v,id}));
   S.loaded={inv:true,cus:true,set:true,users:true};
   sortData(); renderSoon();
 }
@@ -1158,6 +1158,7 @@ function subscribe(){
   }, ()=>{ S.loaded.cus=true; S.stale=true; render(); });
   DB.collection("users").onSnapshot(snap=>{ const u={}; snap.docs.forEach(d=>u[d.id]=d.data()); S.users=u; if(!snap.metadata.fromCache) S.loaded.users=true; renderSoon(); }, ()=>{ S.loaded.users=true; renderSoon(); });
   DB.collection("vouchers").onSnapshot(snap=>{ S.vouchers=snap.docs.map(d=>({...d.data(),id:d.id})); renderSoon(); }, ()=>{});
+  DB.collection("recons").onSnapshot(snap=>{ S.recons=snap.docs.map(d=>({...d.data(),id:d.id})); renderSoon(); }, ()=>{});
   DB.collection("bankstmts").onSnapshot(snap=>{ S.stmts=snap.docs.map(d=>({...d.data(),id:d.id})); renderSoon(); }, ()=>{});
   DB.collection("lpos").onSnapshot(snap=>{ S.lpos=snap.docs.map(d=>({...d.data(),id:d.id})); renderSoon(); }, ()=>{});
   DB.collection("meta").onSnapshot(snap=>{ const m={}; snap.docs.forEach(d=>m[d.id]=d.data()); S.meta=m; }, ()=>{});
@@ -1224,17 +1225,17 @@ const daysUntil = iso => Math.round((new Date(iso+"T00:00:00")-new Date(todayISO
 const RET_AR={held:"محتجزة",due:"تستحق خلال 30 يوماً",expired:"انتهت المدة — للتحصيل",released:"تم التحصيل"};
 const RET_CHIP={held:"issued",due:"pending",expired:"cancelled-red",released:"paid"};
 const retAlerts = () => S.invoices.map(retInfo).filter(r=>r&&(r.status==="due"||r.status==="expired")).length;
-const ROUTE_PERM = {treasury:"treasury", vch:"treasury", bank:"treasury", stmt:"treasury", lpos:"lpo", lpo:"lpo", automation:"automation", retentions:"retention", cheques:"cheques", approvals:"approve", dashboard:"dashboard", invoices:"invoices", special:"invoices", new:"edit", edit:"edit", inv:"invoices", register:"register", reports:"reports", customers:"customers", customer:"customers", statement:"statement", config:"settings", audit:"audit", sequences:"reports", rcpt:"print"};
+const ROUTE_PERM = {soarec:"treasury", rec:"treasury", treasury:"treasury", vch:"treasury", bank:"treasury", stmt:"treasury", lpos:"lpo", lpo:"lpo", automation:"automation", retentions:"retention", cheques:"cheques", approvals:"approve", dashboard:"dashboard", invoices:"invoices", special:"invoices", new:"edit", edit:"edit", inv:"invoices", register:"register", reports:"reports", customers:"customers", customer:"customers", statement:"statement", config:"settings", audit:"audit", sequences:"reports", rcpt:"print"};
 function parseHash(){
   const h=decodeURIComponent((location.hash||"").slice(1));
-  const simple=["treasury","bank","lpos","automation","retentions","cheques","approvals","dashboard","invoices","special","register","reports","customers","config","audit","sequences"];
+  const simple=["soarec","treasury","bank","lpos","automation","retentions","cheques","approvals","dashboard","invoices","special","register","reports","customers","config","audit","sequences"];
   if(!h) return {name:"", arg:""};
   if(simple.includes(h)) return {name:h, arg:""};
   if(h==="new"||h==="new-invoice") return {name:"new",arg:"invoice"};
   if(h==="new-proforma") return {name:"new",arg:"proforma"};
   if(h==="new-special") return {name:"new",arg:"special"};
   let m=h.match(/^rcpt-(.+)-(\d+)$/); if(m) return {name:"rcpt",arg:m[1],k:+m[2]};
-  m=h.match(/^(vch|stmt|lpo|inv|edit|doc-credit|doc-invoice|doc-completion|doc-warranty|doc-cover|doc-delivery|doc-pack|customer|statement)-(.+)$/);
+  m=h.match(/^(rec|vch|stmt|lpo|inv|edit|doc-credit|doc-invoice|doc-completion|doc-warranty|doc-cover|doc-delivery|doc-pack|customer|statement)-(.+)$/);
   if(m) return {name:m[1],arg:m[2]};
   return {name:"",arg:""};
 }
@@ -1298,11 +1299,11 @@ const IC = {
 
 /* ---------------- shell ---------------- */
 const NAV=[
-  ["dashboard","لوحة التحكم",IC.dash,"dashboard"],["approvals","بانتظار الاعتماد",IC.check,"approve"],["retentions","المحتجزات",IC.lock,"retention"],["invoices","الفواتير",IC.inv,"invoices"],["new","فاتورة جديدة",IC.plus,"edit"],["lpos","أوامر الشراء (LPO)",IC.inbox,"lpo"],["treasury","الخزينة والسندات",IC.wallet,"treasury"],["bank","البنك والمطابقة",IC.bank,"treasury"],
+  ["dashboard","لوحة التحكم",IC.dash,"dashboard"],["approvals","بانتظار الاعتماد",IC.check,"approve"],["retentions","المحتجزات",IC.lock,"retention"],["invoices","الفواتير",IC.inv,"invoices"],["new","فاتورة جديدة",IC.plus,"edit"],["lpos","أوامر الشراء (LPO)",IC.inbox,"lpo"],["treasury","الخزينة والسندات",IC.wallet,"treasury"],["bank","البنك والمطابقة",IC.bank,"treasury"],["soarec","مطابقة أرصدة العملاء",IC.users,"treasury"],
   ["special","الفواتير المجمعة",IC.stack,"invoices"],["register","سجل المستندات",IC.reg,"register"],["reports","التقارير",IC.rep,"reports"],["cheques","الشيكات",IC.cheque,"cheques"],["automation","الأتمتة والتكامل",IC.bolt,"automation"],
   ["sep"],["customers","العملاء",IC.users,"customers"],["sequences","التسلسل",IC.hash,"reports"],["audit","سجل التدقيق",IC.shield,"audit"],["config","الإعدادات",IC.gear,"settings"]
 ];
-function navActive(n){ const r=S.route.name; if(n==="treasury") return r==="treasury"||r==="vch"; if(n==="bank") return r==="bank"||r==="stmt"; if(n==="lpos") return r==="lpos"||r==="lpo"; if(n==="invoices") return ["invoices","inv","edit","rcpt"].includes(r)||r.startsWith("doc"); if(n==="customers") return ["customers","customer","statement"].includes(r); return r===n; }
+function navActive(n){ const r=S.route.name; if(n==="soarec") return r==="soarec"||r==="rec"; if(n==="treasury") return r==="treasury"||r==="vch"; if(n==="bank") return r==="bank"||r==="stmt"; if(n==="lpos") return r==="lpos"||r==="lpo"; if(n==="invoices") return ["invoices","inv","edit","rcpt"].includes(r)||r.startsWith("doc"); if(n==="customers") return ["customers","customer","statement"].includes(r); return r===n; }
 function connLabel(){ return S.mode==="cloud" ? (S.stale?'<span class="conn"><i class="dot warn"></i>البيانات قد لا تكون محدّثة</span>':'<span class="conn"><i class="dot ok"></i>متصل بقاعدة البيانات السحابية</span>')
     : S.mode==="local" ? '<span class="conn"><i class="dot warn"></i>وضع محلي — الحفظ في هذا المتصفح</span>' : '<span class="conn"><i class="dot"></i>جارٍ الاتصال…</span>'; }
 function shell(content){
@@ -1311,7 +1312,7 @@ function shell(content){
   return `<div class="shell ${lsGet("alharam-rail")==="c"?"collapsed":""}">
   <aside class="rail">
     <div class="brand"><img src="${IMG.logo}" alt=""><div><b>الحرم</b><small>نظام الفواتير والمستندات</small><small class="ver">${APP_VERSION}</small></div><button class="iconbtn railtog" data-railtog title="تصغير / تكبير القائمة" aria-label="تصغير القائمة"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button></div>
-    <nav class="nav" aria-label="الأقسام">${items.map(x=>x[0]==="sep"?'<div class="sep"></div>':`<a href="#${x[0]}" title="${x[1]}" class="${navActive(x[0])?"on":""}">${x[2]}<span>${x[1]}</span>${x[0]==="approvals"&&pendingCount()?`<b class="nbadge">${pendingCount()}</b>`:""}${x[0]==="treasury"&&isAdmin()&&vchPending().length?`<b class="nbadge" title="سندات بانتظار الاعتماد">${vchPending().length}</b>`:""}${x[0]==="lpos"&&lpoOpen().length?`<b class="nbadge" title="أوامر شراء قيد التنفيذ">${lpoOpen().length}</b>`:""}${x[0]==="retentions"&&retAlerts()?`<b class="nbadge">${retAlerts()}</b>`:""}${x[0]==="invoices"&&contractReminder()?`<b class="nbadge" title="فواتير عقود شهرية لم تُعتمد">${contractReminder().total}</b>`:""}</a>`).join("")}</nav>
+    <nav class="nav" aria-label="الأقسام">${items.map(x=>x[0]==="sep"?'<div class="sep"></div>':`<a href="#${x[0]}" title="${x[1]}" class="${navActive(x[0])?"on":""}">${x[2]}<span>${x[1]}</span>${x[0]==="approvals"&&pendingCount()?`<b class="nbadge">${pendingCount()}</b>`:""}${x[0]==="bank"&&bankUnknownIn()?`<b class="nbadge" title="إيداعات لم تُحدَّد جهتها">${bankUnknownIn()}</b>`:""}${x[0]==="soarec"&&isAdmin()&&(S.recons||[]).filter(r=>r.status!=="closed").reduce((t,r)=>t+recOpen(r),0)?`<b class="nbadge" title="بنود مطابقة بانتظار قرارك">${(S.recons||[]).filter(r=>r.status!=="closed").reduce((t,r)=>t+recOpen(r),0)}</b>`:""}${x[0]==="treasury"&&isAdmin()&&vchPending().length?`<b class="nbadge" title="سندات بانتظار الاعتماد">${vchPending().length}</b>`:""}${x[0]==="lpos"&&lpoOpen().length?`<b class="nbadge" title="أوامر شراء قيد التنفيذ">${lpoOpen().length}</b>`:""}${x[0]==="retentions"&&retAlerts()?`<b class="nbadge">${retAlerts()}</b>`:""}${x[0]==="invoices"&&contractReminder()?`<b class="nbadge" title="فواتير عقود شهرية لم تُعتمد">${contractReminder().total}</b>`:""}</a>`).join("")}</nav>
     <div class="rail-foot">
       <div class="who"><span class="av">${esc((s.name||s.u||"?").trim().charAt(0).toUpperCase())}</span><div style="min-width:0;flex:1"><b>${esc(s.name)}</b>${esc(ROLES[s.role]||s.role)}</div><button class="iconbtn" data-mypw title="تغيير كلمة المرور" aria-label="تغيير كلمة المرور">${IC.lock}</button><button class="iconbtn" data-logout title="تسجيل الخروج" aria-label="تسجيل الخروج">${IC.out}</button></div>
       ${connLabel()}${!S.canWrite?'<span>صلاحية عرض فقط على هذه المشاركة</span>':''}
@@ -1359,6 +1360,8 @@ function render(){
     else if(r==="config") html=viewSettings();
     else if(r==="audit") html=viewAudit();
     else if(r==="automation") html=viewAutomation();
+    else if(r==="soarec") html=viewRecons();
+    else if(r==="rec") html=viewRecon(S.route.arg);
     else if(r==="treasury") html=viewTreasury();
     else if(r==="vch") html=viewVoucher(S.route.arg);
     else if(r==="bank") html=viewBank();
@@ -2970,6 +2973,8 @@ function alertsList(){
   const VP=vchPending(); if(VP.length&&isAdmin()) A.push({k:"vch",lvl:"warn",t:`سندات قبض/صرف بانتظار اعتمادك: ${VP.length} بقيمة ${fmt(VP.reduce((s,v)=>s+(+v.amount||0),0))} ر.ق`,href:"#treasury"});
   const VU=vchUnposted(); if(VU.length&&isAdmin()) A.push({k:"vchqb",lvl:"info",t:`سندات معتمدة لم تُرحّل إلى QuickBooks: ${VU.length}`,href:"#treasury"});
   { const pm=(()=>{ const d=new Date(todayISO().slice(0,7)+"-01T00:00:00"); d.setMonth(d.getMonth()-1); return d.toISOString().slice(0,7); })(); if(isAdmin()&&Number(todayISO().slice(8))>=3&&!(S.stmts||[]).some(x=>x.month===pm&&x.status==="closed")) A.push({k:"bank",lvl:"info",t:`مطابقة كشف البنك لشهر ${pm} لم تُقفل بعد`,href:"#bank"}); }
+  { const u=bankUnknownIn(); if(u&&can("treasury")) A.push({k:"colunk",lvl:"warn",t:`إيداعات في كشف البنك لم تُحدَّد جهة تحصيلها: ${u} — حدد العميل لكل منها`,href:"#bank"}); }
+  { const ro=(S.recons||[]).filter(r=>r.status!=="closed").reduce((t,r)=>t+recOpen(r),0); if(ro&&isAdmin()) A.push({k:"rec",lvl:"info",t:`بنود مطابقة أرصدة العملاء بانتظار قرارك: ${ro}`,href:"#soarec"}); }
   const LO=lpoOpen(); if(LO.length) A.push({k:"lpo",lvl:LO.some(l=>lpoAge(l)>30)?"warn":"info",t:`أوامر شراء قيد التنفيذ: ${LO.length} بقيمة ${fmt(LO.reduce((s,l)=>s+Math.max(0,lpoTotal(l)-lpoInvoiced(l)),0))} ر.ق${LO.some(l=>lpoAge(l)>30)?` — منها ${LO.filter(l=>lpoAge(l)>30).length} أقدم من 30 يوماً`:""}`,href:"#lpos"});
   const CR=contractReminder(); if(CR) A.push({k:"ctm",lvl:CR.overdue.length?"bad":"warn",t:`فواتير العقود الشهرية: ${CR.total} لم تُعتمد بعد (${MONTH_AR(CR.month)}${CR.overdue.length?" + متأخرة من الشهر السابق":""})`,href:"#invoices"});
   const auto=S.invoices.filter(i=>i.autoGenerated&&i.status==="draft"); if(auto.length) A.push({k:"ct",lvl:"info",t:`${auto.length} مسودة من العقود الشهرية تنتظر المراجعة`,href:"#invoices"});
@@ -2998,7 +3003,7 @@ async function backupData(){
   const out={app:"alharam-invoices",version:3,appVersion:APP_VERSION,exportedAt:new Date().toISOString(),settings:st,counters:S.counters,meta:S.meta||{},customers:S.customers,invoices:S.invoices,cheques:[],chequeTemplates:[],chequeConfig:null};
   if(S.mode==="cloud"){
     const all=async c=>{ try{ const sn=await DB.collection(c).limit(1000).get(); return sn.docs.map(d=>({...d.data(),id:d.id})); }catch(e){ return []; } };
-    out.lpos=await all("lpos"); out.vouchers=await all("vouchers"); out.bankstmts=await all("bankstmts"); out.cheques=await all("cheques"); out.chequeTemplates=await all("templates"); S.chqs=out.cheques;
+    out.lpos=await all("lpos"); out.vouchers=await all("vouchers"); out.bankstmts=await all("bankstmts"); out.recons=await all("recons"); out.cheques=await all("cheques"); out.chequeTemplates=await all("templates"); S.chqs=out.cheques;
     try{ const c=await DB.doc("config/main").get(); out.chequeConfig=c.exists?c.data():null; }catch(e){}
   } else { const d=lsRead(); out.cheques=Object.entries(d.cheques||{}).map(([id,v])=>({...v,id})); out.chequeTemplates=Object.entries(d.templates||{}).map(([id,v])=>({...v,id})); }
   out.counts={invoices:out.invoices.length,customers:out.customers.length,cheques:out.cheques.length,chequeTemplates:out.chequeTemplates.length};
@@ -3844,7 +3849,11 @@ function parseStatementSheet(rows){
 /* everything the system knows went through the bank account */
 function bankBookItems(){
   const out=[];
-  for(const i of S.invoices){ if(i.status==="cancelled") continue; (i.payments||[]).forEach((p,k)=>{ if(p.reversed||p.method==="نقداً") return; out.push({key:`p:${i.id}:${k}`,dir:"in",amount:r2(p.amount),date:p.date,label:`تحصيل ${dispNo(i)} — ${i.customerName||""}`,ref:p.ref||"",href:`#inv-${i.id}`}); }); }
+  const G={};
+  for(const i of S.invoices){ if(i.status==="cancelled") continue; (i.payments||[]).forEach((p,k)=>{ if(p.reversed||p.method==="نقداً") return;
+    if(p.grp){ const g=G[p.grp]||(G[p.grp]={key:"g:"+p.grp,dir:"in",amount:0,date:p.date,ref:p.ref||"",href:`#statement-${i.customerId}`,nos:[],cust:i.customerName||""}); g.amount=r2(g.amount+(+p.amount||0)); g.nos.push(dispNo(i)); return; }
+    out.push({key:`p:${i.id}:${k}`,dir:"in",amount:r2(p.amount),date:p.date,label:`تحصيل ${dispNo(i)} — ${i.customerName||""}`,ref:p.ref||"",href:`#inv-${i.id}`}); }); }
+  for(const g of Object.values(G)){ g.label=`تحصيل ${g.nos.slice(0,3).join("، ")}${g.nos.length>3?"…":""} — ${g.cust}`; out.push(g); }
   for(const v of vchLive()) if(v.fund==="bank") out.push({key:`v:${v.id}`,dir:v.type==="receipt"?"in":"out",amount:r2(v.amount),date:v.date,label:`${VCH_T[v.type].ar} ${v.no} — ${v.party||""}`,ref:v.ref||"",href:`#vch-${v.id}`,pending:v.status==="pending"});
   return out;
 }
@@ -3937,7 +3946,7 @@ function viewStmt(id){
   ${L.length?`<div class="tw"><table class="t"><thead><tr><th>التاريخ</th><th>البيان في الكشف</th><th class="n">إيداع</th><th class="n">سحب</th><th>المقابل في النظام</th><th></th></tr></thead><tbody>
    ${L.map(l=>`<tr><td class="num">${dmy(l.date)}</td><td dir="auto" style="max-width:340px">${esc(l.desc)}${l.ref?` <span class="code">${esc(l.ref)}</span>`:""}${l.guess?' <span class="tag" title="الاتجاه مستنتج — تأكد منه">؟</span>':""}</td><td class="n" style="color:var(--good)">${l.dir==="in"?fmt(l.amount):""}</td><td class="n" style="color:var(--bad)">${l.dir==="out"?fmt(l.amount):""}</td>
      <td>${l.match?`<span class="chip paid">✓</span> <span class="hint">${esc(l.match.label||"")}</span>`:l.ignored?`<span class="chip cancelled">مستبعدة</span> <span class="hint">${esc(l.ignored)}</span>`:'<span class="chip pending">غير مطابقة</span>'}</td>
-     <td style="white-space:nowrap">${closed||!can("treasury")?"":l.match||l.ignored?`<button class="btn sm" data-sun="${l.k}">فك</button>`:`<button class="btn sm" data-smatch="${l.k}">مطابقة</button> <button class="btn sm primary" data-svch="${l.k}">${l.dir==="in"?"سند قبض":"سند صرف"}</button> <button class="iconbtn" data-sflip="${l.k}" title="عكس الاتجاه (إيداع/سحب)">⇄</button> <button class="iconbtn" data-signore="${l.k}" title="استبعاد (تحويل داخلي مثلاً)">${IC.x||"×"}</button>`}</td></tr>`).join("")}
+     <td style="white-space:nowrap">${closed||!can("treasury")?"":l.match||l.ignored?`<button class="btn sm" data-sun="${l.k}">فك</button>`:`<button class="btn sm" data-smatch="${l.k}">مطابقة</button> ${l.dir==="in"?`<button class="btn sm gold" data-scol="${l.k}" title="سجّل الإيداع كتحصيل من عميل على فواتيره">من العميل؟</button> `:""}<button class="btn sm primary" data-svch="${l.k}">${l.dir==="in"?"سند قبض":"سند صرف"}</button> <button class="iconbtn" data-sflip="${l.k}" title="عكس الاتجاه (إيداع/سحب)">⇄</button> <button class="iconbtn" data-signore="${l.k}" title="استبعاد (تحويل داخلي مثلاً)">${IC.x||"×"}</button>`}</td></tr>`).join("")}
   </tbody></table></div>`:`<div class="empty"><b>${f==="todo"?"كل الحركات مطابقة 👍":"لا حركات"}</b></div>`}
   ${m.outstanding.length?`<div class="panel" style="margin-top:14px"><h2>مسجّلة في النظام ولم تظهر في كشف البنك</h2><p class="hint">غالباً شيكات لم تُصرف بعد أو تحويلات في الطريق، أو تحصيل سُجّل بطريقة خطأ (نقداً بدل تحويل).</p>
    <div class="tw"><table class="t"><thead><tr><th>التاريخ</th><th>الحركة</th><th class="n">المبلغ</th><th></th></tr></thead><tbody>${m.outstanding.map(x=>`<tr><td class="num">${dmy(x.date)}</td><td><a href="${esc(x.href)}">${esc(x.label)}</a>${x.pending?' <span class="tag">غير معتمد</span>':""}</td><td class="n" style="color:${x.dir==="in"?"var(--good)":"var(--bad)"}">${x.dir==="in"?"+":"−"}${fmt(x.amount)}</td><td></td></tr>`).join("")}</tbody></table></div></div>`:""}
@@ -3954,6 +3963,7 @@ function bindStmt(){
   $$("[data-svch]").forEach(b=>b.onclick=()=>{ const l=stmtById(st.id).lines.find(x=>x.k==b.dataset.svch);
     vchForm(l.dir==="in"?"receipt":"payment",null,{date:l.date,amount:l.amount,fund:"bank",method:"تحويل بنكي",desc:l.desc,ref:l.ref||"",bankLine:{stmt:st.id,k:l.k},...(/charge|fee|commission|رسوم|عمولة/i.test(l.desc)?{accountId:"63",party:"البنك",desc:"رسوم بنكية — "+l.desc}:{})},
       async vid=>{ const v=vchById(vid)||{no:""}; await upd(s=>{ s.lines.find(x=>x.k===l.k).match={key:"v:"+vid,label:VCH_T[l.dir==="in"?"receipt":"payment"].ar+" "+(v.no||"")}; },"إنشاء سند من حركة بنك"); }); });
+  $$("[data-scol]").forEach(b=>b.onclick=()=>{ const l=stmtById(st.id).lines.find(x=>x.k==b.dataset.scol); colModal(st,l,async m=>{ await upd(s=>{ s.lines.find(x=>x.k===l.k).match=m; },"تحصيل من عميل — حركة بنك"); }); });
   $$("[data-smatch]").forEach(b=>b.onclick=()=>{ const l=stmtById(st.id).lines.find(x=>x.k==b.dataset.smatch), used=matchedKeys();
     const C=bankBookItems().filter(x=>!used.has(x.key)&&x.dir===l.dir).sort((p,q)=>Math.abs(p.amount-l.amount)-Math.abs(q.amount-l.amount)||dayDiff(p.date,l.date)-dayDiff(q.date,l.date)).slice(0,25);
     modal(`<h3>مطابقة: ${l.dir==="in"?"إيداع":"سحب"} ${fmt(l.amount)} — ${dmy(l.date)}</h3><p class="hint" dir="auto">${esc(l.desc)}</p>
@@ -3973,6 +3983,344 @@ function bindStmt(){
         :`الرصيد الحالي في QuickBooks: <b>${fmt(a?.current_balance)}</b> (يشمل حركات بعد ${st.month})`;
     }catch(err){ r.textContent="تعذر: "+mcpErr(err); } };
 }
+
+/* ---------------- customer statement reconciliation (SOA ↔ system ↔ QuickBooks) ----------------
+   The customer's statement of account (Excel) is the reference balance. Every difference becomes an item the manager decides on;
+   only decided items are executed (system first, QuickBooks on a separate confirmed step). Retention stays inside the statement balance. */
+const recById = id => (S.recons||[]).find(r=>r.id===id);
+const recNo = s => { s=String(s||"").toUpperCase().replace(/[‎‏]/g,"");
+  let m=s.match(/ALH\s*-\s*INV\s*-\s*(\d{3,7})/); if(m) return "ALH-INV-"+m[1].padStart(6,"0");
+  m=s.match(/ALH\s*-\s*(\d{2})\s*-\s*(\d{3,5})/); if(m) return `ALH-${m[1]}-${m[2].length<4?m[2].padStart(4,"0"):m[2]}`;
+  m=s.match(/\bM\s*(20\d{6})\b/); if(m) return "M"+m[1];
+  return null; };
+const invKey = i => recNo(dispNo(i)) || recNo(i.no) || recNo(i.id);
+const recRet = desc => { const m=String(desc||"").match(/\(\s*(\d+(?:\.\d+)?)\s*%\s*-\s*([\d,]+(?:\.\d+)?)\s*\)/); return m?{pct:+m[1],amount:r2(+m[2].replace(/,/g,""))}:null; };
+const custOpenInvs = cid => S.invoices.filter(i=>i.customerId===cid&&confirmed(i)&&calc(i).balance>0.004).sort((a,b)=>String(a.date||"").localeCompare(String(b.date||""))||String(dispNo(a)).localeCompare(String(dispNo(b))));
+const custSysBalance = cid => r2(S.invoices.filter(i=>i.customerId===cid&&confirmed(i)&&!i.excluded).reduce((s,i)=>s+calc(i).balance,0));
+const recNorm = s => String(s||"").toLowerCase().replace(/\b(w\.?l\.?l|l\.?l\.?c|co|company|trading|contracting|for|and|the|facility|management|qatar)\b/g," ").replace(/[^a-z0-9؀-ۿ]+/g," ").trim();
+function recGuessCustomer(name){
+  const n=recNorm(name); if(!n) return null; const w=n.split(" ").filter(x=>x.length>2);
+  let best=null, sc=0; for(const c of S.customers){ const cn=recNorm(c.nameEn||"")+" "+recNorm(c.name||""); const s=w.filter(x=>cn.includes(x)).length; if(s>sc){ sc=s; best=c; } }
+  return sc?best:null;
+}
+
+/* allocate a customer receipt over that customer's open invoices, oldest first; payments share one group so the bank sees one movement */
+async function custPayFIFO(cid, amount, meta, firstInvId){
+  let left=r2(amount); const grp=uid("g"), alloc=[];
+  let L=custOpenInvs(cid); if(firstInvId){ const f=L.find(i=>i.id===firstInvId); if(f) L=[f,...L.filter(i=>i!==f)]; }
+  for(const i0 of L){ if(left<=0.004) break; const i=invById(i0.id); const a=r2(Math.min(left,calc(i).balance)); if(a<=0) continue; left=r2(left-a);
+    await patchInvoice(i.id,{payments:[...(i.payments||[]),{id:uid("p"),date:meta.date,amount:a,method:meta.method||"تحويل بنكي",ref:meta.ref||"",grp,src:meta.src||"",by:actor(),at:new Date().toISOString()}]},"دفعة "+fmt(a)+(meta.src==="bank"?" (من كشف البنك)":meta.src==="soa"?" (من مطابقة كشف الحساب)":""));
+    alloc.push({id:i.id,no:dispNo(i),amount:a}); }
+  return {grp,alloc,rest:left};
+}
+
+/* ---- read the statement workbook: one sheet per customer ---- */
+function parseSOAWorkbook(wb){
+  const out=[];
+  for(const sn of wb.SheetNames){
+    const A=XLSX.utils.sheet_to_json(wb.Sheets[sn],{header:1,raw:true,blankrows:false});
+    let h=-1, col={}; for(let r=0;r<Math.min(A.length,40);r++){ const row=A[r]||[]; const di=row.findIndex(c=>/^\s*date\s*$/i.test(String(c??""))); const dr=row.findIndex(c=>/debit/i.test(String(c??"")));
+      if(di>=0&&dr>=0){ h=r; col={date:di,desc:row.findIndex(c=>/desc/i.test(String(c??""))),dr,cr:row.findIndex(c=>/credit/i.test(String(c??""))),bal:row.findIndex(c=>/balance/i.test(String(c??"")))}; break; } }
+    if(h<0) continue;
+    let name="", asOf=null;
+    for(let r=0;r<h;r++){ const row=A[r]||[]; const s=row.map(c=>c instanceof Date?c:String(c??"").trim()).filter(Boolean);
+      if(s.some(c=>typeof c==="string"&&/date\s*:/i.test(c))){ const d=s.find(c=>c instanceof Date||typeof c==="number"); if(d) asOf=xlDate(d); }
+      if(s.some(c=>typeof c==="string"&&/statement of account/i.test(c))){ for(let q=r+1;q<h;q++){ const t=(A[q]||[]).map(c=>String(c??"").trim()).find(x=>x&&!/^(doha|lusail|qatar)/i.test(x)); if(t){ name=t; break; } } } }
+    const num=v=>typeof v==="number"&&isFinite(v)?v:(typeof v==="string"&&/^-?[\d,]+(\.\d+)?$/.test(v.trim())?+v.replace(/,/g,""):0);
+    const rows=[]; let k=0, run=0, lastBal=null;
+    for(let r=h+1;r<A.length;r++){ const row=A[r]||[]; const desc=String(row[col.desc]??"").replace(/\s+/g," ").trim();
+      if(/^(total|less|net due)/i.test(desc)) break;
+      const d=row[col.date], dr=r2(num(row[col.dr])), cr=r2(num(row[col.cr])), bal=num(row[col.bal]);
+      const date=(d instanceof Date||(typeof d==="number"&&d>20000&&d<80000))?xlDate(d):null;
+      if(!date&&dr>0&&cr>0) break;                       // a totals row without a label
+      if(!dr&&!cr){ if(/brought forward/i.test(desc)&&bal) run=bal; continue; }
+      run=r2(run+dr-cr); if(typeof row[col.bal]==="number") lastBal=r2(bal);
+      rows.push({k:k++,date,desc,dr,cr,bal:run}); }
+    const lastD=rows.map(r=>r.date).filter(Boolean).sort().pop(); if(lastD&&(!asOf||lastD>asOf)) asOf=lastD;
+    if(rows.length) out.push({sheet:sn.trim(),name:name||sn.trim(),asOf:asOf||todayISO(),rows,closing:run,sheetClosing:lastBal});
+  }
+  return out;
+}
+function xlDate(v){ if(v instanceof Date) return new Date(v.getTime()-v.getTimezoneOffset()*60000).toISOString().slice(0,10); const d=new Date(Math.round((v-25569)*864e5)); return d.toISOString().slice(0,10); }
+
+/* ---- compare one statement with the system ---- */
+const REC_T = {
+  missing:{t:"فاتورة في الكشف وغير موجودة في النظام",o:{add:"إضافتها للنظام بنفس الرقم والمبلغ",ignore:"تجاهل (لا تُضاف)",review:"تحتاج مراجعة"},s:"add"},
+  othercust:{t:"فاتورة مسجّلة في النظام على عميل آخر",o:{move:"نقلها لهذا العميل",ignore:"تبقى كما هي",review:"تحتاج مراجعة"},s:"move"},
+  amount:{t:"مبلغ الفاتورة مختلف بين الكشف والنظام",o:{soa:"المعتمد مبلغ الكشف",sys:"المعتمد مبلغ النظام (يُصحّح الكشف)",review:"تحتاج مراجعة"},s:"soa"},
+  dup:{t:"رقم فاتورة مكرر في الكشف",o:{accept:"صحيح (فاتورتان مختلفتان)",reject:"خطأ — يُستبعد التكرار من الرصيد",review:"تحتاج مراجعة"},s:"review"},
+  adj:{t:"قيد في الكشف بدون مستند واضح",o:{accept:"اعتماده كما هو",reject:"استبعاده من الرصيد",review:"تحتاج مراجعة"},s:"review"},
+  extra:{t:"فاتورة في النظام وغير موجودة في الكشف",o:{tostmt:"تُضاف للكشف (مستحقة على العميل)",ignore:"لا تُحسب (مسددة/ملغاة/ليست عليه)",review:"تحتاج مراجعة"},s:"review"},
+  oldref:{t:"فواتير بأرقام مرجعية قديمة لا يعرفها النظام",o:{accept:"اعتمادها كما في الكشف",review:"تحتاج مراجعة"},s:"accept"},
+  receipts:{t:"تحصيلات الكشف غير مسجلة في النظام",o:{record:"تسجيلها على فواتير العميل (الأقدم أولاً)",skip:"لا تُسجّل"},s:"record"},
+  qbye:{t:"فرق رصيد QuickBooks في تاريخ القطع",o:{adjust:"قيد تسوية بالفرق في QuickBooks",review:"تحتاج مراجعة",skip:"بدون تسوية"},s:"review"},
+  qbmon:{t:"حركات شهر غير مسجلة في QuickBooks",o:{detail:"تفصيلي — فاتورة لكل فاتورة وتحصيل لكل تحصيل",summary:"ملخص — قيد واحد للشهر",skip:"لا تُرحّل"},s:"detail"},
+};
+function recBuild(p, cid){
+  const byKey={}; for(const i of S.invoices){ if(i.status==="cancelled"||i.kind!=="invoice") continue; const key=invKey(i); if(key) (byKey[key]=byKey[key]||[]).push(i); }
+  const lines=p.rows.map(r=>({...r})), items=[], seen=new Set(), cnt={};
+  for(const l of lines){ if(l.dr>0){ l.no=recNo(l.desc); if(l.no) cnt[l.no]=(cnt[l.no]||0)+1; } }
+  const dupDone=new Set();
+  for(const l of lines){
+    const ret=recRet(l.desc); if(ret) l.ret=ret;
+    if(l.dr>0&&l.no){ l.kind="inv";
+      const C=byKey[l.no]||[], mine=C.filter(i=>i.customerId===cid);
+      if(cnt[l.no]>1&&!dupDone.has(l.no)){ dupDone.add(l.no); items.push({k:"dup-"+l.no,type:"dup",no:l.no,amount:r2(lines.filter(x=>x.no===l.no).reduce((s,x)=>s+x.dr,0)),detail:`ظهر ${cnt[l.no]} مرات في الكشف`,rows:lines.filter(x=>x.no===l.no).map(x=>x.k)}); }
+      const i=mine.find(x=>!seen.has(x.id))||mine[0];
+      if(i){ seen.add(i.id); l.inv=i.id; const c=calc(i), gross=r2(c.total+c.ded);
+        if(Math.abs(c.total-l.dr)>0.05&&Math.abs(gross-l.dr)>0.05&&Math.abs(c.sub-l.dr)>0.05) items.push({k:"amt-"+l.k,type:"amount",no:l.no,row:l.k,inv:i.id,amount:l.dr,sys:c.total,detail:`الكشف ${fmt(l.dr)} — النظام ${fmt(c.total)}${c.ded?` (قبل الخصومات ${fmt(gross)})`:""}`});
+        else if(Math.abs(c.total-l.dr)>0.05) l.gross=true; }
+      else if(C.length){ const o=C[0]; l.inv=o.id; items.push({k:"oc-"+l.k,type:"othercust",no:l.no,row:l.k,inv:o.id,amount:l.dr,detail:`مسجّلة على: ${o.customerName||""}`}); }
+      else items.push({k:"mi-"+l.k,type:"missing",no:l.no,row:l.k,amount:l.dr,date:l.date,detail:l.desc}); }
+    else if(l.dr>0&&l.date&&/\d{3,}/.test(l.desc)&&!/adj|تسوي|فرق|discount|خصم/i.test(l.desc)){ l.kind="inv"; l.oldRef=true; }
+    else if(l.dr>0){ l.kind="adj"; items.push({k:"adj-"+l.k,type:"adj",row:l.k,amount:l.dr,detail:`مدين ${fmt(l.dr)}${l.date?"":" — بدون تاريخ"}: ${l.desc||"(بدون بيان)"}`}); }
+    else if(/discount|خصم|credit note|اشعار|إشعار|تسوي|فرق|adj/i.test(l.desc)){ l.kind="adj"; items.push({k:"adj-"+l.k,type:"adj",row:l.k,amount:-l.cr,detail:`دائن ${fmt(l.cr)}${l.date?" — "+dmy(l.date):" بدون تاريخ"}: ${l.desc}`}); }
+    else { l.kind="rcv"; if(!l.date) items.push({k:"adj-"+l.k,type:"adj",row:l.k,amount:-l.cr,detail:`دائن ${fmt(l.cr)} بدون تاريخ: ${l.desc||"(بدون بيان)"}`}); }
+  }
+  for(const i of S.invoices) if(i.customerId===cid&&confirmed(i)&&!i.excluded&&!seen.has(i.id)&&!lines.some(l=>l.inv===i.id)&&String(i.date||"")<=p.asOf)
+    items.push({k:"ex-"+i.id,type:"extra",inv:i.id,no:dispNo(i),amount:calc(i).total,date:i.date,detail:`${dispNo(i)} — ${dmy(i.date)} — ${fmt(calc(i).total)}${calc(i).paid?` (مسدد منها ${fmt(calc(i).paid)})`:""}`});
+  const O=lines.filter(l=>l.oldRef); if(O.length) items.push({k:"oldref",type:"oldref",amount:r2(O.reduce((s,l)=>s+l.dr,0)),rows:O.map(l=>l.k),detail:`${O.length} فاتورة من ${dmy(O[0].date)} إلى ${dmy(O[O.length-1].date)} بأرقام مثل ${O.slice(0,3).map(l=>l.desc).join("، ")} — ضمن رصيد الكشف`});
+  const R=lines.filter(l=>l.kind==="rcv"&&l.date&&l.cr>0);
+  if(R.length) items.push({k:"receipts",type:"receipts",amount:r2(R.reduce((s,l)=>s+l.cr,0)),detail:`${R.length} تحصيل (شيكات وتحويلات) من ${dmy(R[0].date)} إلى ${dmy(R[R.length-1].date)}`,rows:R.map(l=>l.k)});
+  for(const it of items){ it.choice=null; }
+  return {lines,items};
+}
+/* balance after decisions: rejected rows leave the statement */
+function recBalance(rec){
+  let b=r2(rec.closing||0);
+  for(const it of rec.items||[]){ const d=it.decision?.choice; if(!d) continue;
+    if(it.type==="adj"&&d==="reject"){ const l=rec.lines[it.row]; if(l) b=r2(b-l.dr+l.cr); }
+    if(it.type==="dup"&&d==="reject"){ const rs=(it.rows||[]).slice(1); for(const k of rs){ const l=rec.lines[k]; if(l) b=r2(b-l.dr); } }
+    if(it.type==="amount"&&d==="sys"){ const l=rec.lines[it.row]; if(l) b=r2(b-l.dr+(+it.sys||0)); }
+    if(it.type==="extra"&&d==="tostmt") b=r2(b+(+it.amount||0)-(calc(invById(it.inv)||{lines:[]}).paid||0)); }
+  return b;
+}
+function recRetention(rec){
+  const out=[]; for(const l of rec.lines||[]) if(l.ret) out.push({no:l.no||"",date:l.date,pct:l.ret.pct,amount:l.ret.amount,src:"الكشف"});
+  const have=new Set(out.map(x=>x.no));
+  for(const i of S.invoices) if(i.customerId===rec.customerId&&confirmed(i)) for(const d of i.deductions||[]) if(/ret|احتجاز|محتجز/i.test(d.label||d.type||"")&&!have.has(invKey(i))) out.push({no:dispNo(i),date:i.date,pct:+d.pct||+d.percent||null,amount:r2(dedAmount(d,calc(i).sub)),src:"النظام",due:i.retDue||""});
+  return out.sort((a,b)=>String(a.date).localeCompare(String(b.date)));
+}
+async function saveRec(id, data, action){
+  const old=recById(id)||{}; const now=new Date().toISOString();
+  const d={...old,...data,updatedAt:now,updatedBy:actor(),history:[...(old.history||[]),{at:now,by:actor(),action}].slice(-60)}; delete d.id;
+  await Store.save("recons",id,d); const ix=(S.recons||[]).findIndex(x=>x.id===id); if(ix>=0) S.recons[ix]={...d,id}; else (S.recons=S.recons||[]).push({...d,id});
+  await audit(action, (d.customerName||"")+" "+(d.asOf||"")); render();
+}
+const recOpen = rec => (rec.items||[]).filter(it=>!it.decision||it.decision.choice==="review").length;
+
+/* ---- pages ---- */
+function viewRecons(){
+  const L=(S.recons||[]).slice().sort((a,b)=>String(b.createdAt||"").localeCompare(String(a.createdAt||"")));
+  return `<div class="top"><div><h1>مطابقة أرصدة العملاء</h1><p>ارفع كشوف الحساب (Excel — ورقة لكل عميل). كشف الحساب هو المرجع، وكل فرق مع النظام أو QuickBooks يظهر كبند تقرر فيه، ولا يُنفَّذ شيء إلا بعد قرارك.</p></div>
+   <div class="actions">${can("treasury")?`<button class="btn primary" id="rec-new">${IC.up}رفع كشوف الحساب</button>`:""}</div></div>
+  ${L.length?`<div class="tw"><table class="t"><thead><tr><th>العميل</th><th>تاريخ الكشف</th><th class="n">رصيد الكشف</th><th class="n">بعد القرارات</th><th class="n">النظام</th><th class="n">QuickBooks</th><th class="n">بنود بانتظار القرار</th><th>الحالة</th></tr></thead><tbody>
+   ${L.map(r=>`<tr class="click" data-rec="${esc(r.id)}"><td>${esc(r.customerName||r.sheet)}</td><td class="num">${dmy(r.asOf)}</td><td class="n">${fmt(r.closing)}</td><td class="n">${fmt(recBalance(r))}</td><td class="n">${fmt(custSysBalance(r.customerId))}</td><td class="n">${r.qb&&r.qb.balance!=null?fmt(r.qb.balance):"—"}</td><td class="n" style="${recOpen(r)?"color:var(--c-line);font-weight:700":""}">${recOpen(r)}</td><td>${r.status==="closed"?'<span class="chip paid">مُقفلة</span>':'<span class="chip pending">مفتوحة</span>'}</td></tr>`).join("")}
+  </tbody></table></div>`:`<div class="empty"><b>لا توجد مطابقات بعد</b>ارفع ملف كشوف حساب العملاء لتبدأ.</div>`}`;
+}
+function bindRecons(){
+  $$("[data-rec]").forEach(tr=>tr.onclick=()=>go("rec-"+tr.dataset.rec));
+  const n=$("#rec-new"); if(n) n.onclick=()=>recUpload();
+}
+function recUpload(){
+  let P=[];
+  modal(`<h3>رفع كشوف حساب العملاء</h3><p class="hint">ملف Excel فيه ورقة لكل عميل (DATE / DESCRIPTION / Debit / CREDIT / BALANCE).</p>
+   <label class="f">الملف<input type="file" class="i" id="ru-f" accept=".xlsx,.xls,.xlsm"></label>
+   <div id="ru-prev" style="margin-top:10px"></div>
+   <div class="foot"><button class="btn" data-close>إلغاء</button><button class="btn primary" id="ru-ok" disabled>بدء المطابقة</button></div>`,(bg,close)=>{
+    const prev=$("#ru-prev",bg), ok=$("#ru-ok",bg);
+    $("#ru-f",bg).onchange=async e=>{ const f=e.target.files[0]; if(!f) return; prev.textContent="جارٍ القراءة…"; try{
+      P=parseSOAWorkbook(XLSX.read(new Uint8Array(await f.arrayBuffer()),{type:"array",cellDates:true}));
+      if(!P.length){ prev.textContent="لم أجد أوراق بشكل كشف حساب (صف عناوين فيه DATE و Debit)."; ok.disabled=true; return; }
+      const opts=sel=>`<option value="">— اختر العميل —</option>`+S.customers.slice().sort((a,b)=>(a.nameEn||a.name||"").localeCompare(b.nameEn||b.name||"")).map(c=>`<option value="${esc(c.id)}" ${c.id===sel?"selected":""}>${esc(c.nameEn||c.name)}</option>`).join("");
+      prev.innerHTML=`<div class="tw"><table class="t"><thead><tr><th>الورقة</th><th class="n">حركات</th><th class="n">الرصيد</th><th>العميل في النظام</th></tr></thead><tbody>${P.map((p,ix)=>{ const g=recGuessCustomer(p.name);
+        return `<tr><td>${esc(p.name)}${p.sheetClosing!=null&&Math.abs(p.sheetClosing-p.closing)>0.05?`<div class="hint" style="color:var(--bad)">رصيد الورقة ${fmt(p.sheetClosing)} لا يساوي مجموع الحركات ${fmt(p.closing)}</div>`:""}</td><td class="n">${p.rows.length}</td><td class="n">${fmt(p.closing)}</td><td><select class="i" data-ruc="${ix}">${opts(g?.id)}</select></td></tr>`; }).join("")}</tbody></table></div>`;
+      ok.disabled=false; }catch(err){ prev.textContent="تعذرت القراءة: "+(err.message||err); } };
+    ok.onclick=async()=>{ const pick=$$("[data-ruc]",bg).map(s=>s.value); if(pick.some(v=>!v)){ toast("حدد العميل لكل ورقة"); return; }
+      ok.disabled=true; let first=null;
+      for(let ix=0;ix<P.length;ix++){ const p=P[ix], c=custById(pick[ix]), b=recBuild(p,c.id), id=uid("rec");
+        await saveRec(id,{customerId:c.id,customerName:c.nameEn||c.name,sheet:p.sheet,soaName:p.name,asOf:p.asOf,closing:p.closing,lines:b.lines,items:b.items,status:"open",cutoff:"2025-12-31",createdAt:new Date().toISOString(),createdBy:actor()},"رفع كشف حساب — "+(c.nameEn||c.name)); first=first||id; }
+      close(); toast(`تمت قراءة ${P.length} كشف`); if(P.length===1) go("rec-"+first); }; });
+}
+function viewRecon(id){
+  const r=recById(id); if(!r) return `<div class="empty">جارٍ التحميل…</div>`;
+  const tab=S.recTab||"items", sysB=custSysBalance(r.customerId), bal=recBalance(r), ret=recRetention(r), retT=r2(ret.reduce((s,x)=>s+x.amount,0)), adm=isAdmin()&&r.status!=="closed";
+  const items=(r.items||[]).filter(it=>tab!=="items"||!/^qb/.test(it.type)), qbItems=(r.items||[]).filter(it=>/^qb/.test(it.type));
+  const pendExec=(r.items||[]).filter(it=>it.decision&&!it.done&&!/^qb/.test(it.type)&&["add","move","record"].includes(it.decision.choice)).length;
+  const pendQb=qbItems.filter(it=>it.decision&&!it.done&&["detail","summary","adjust"].includes(it.decision.choice)).length;
+  const chip=it=>it.done?'<span class="chip paid">نُفّذ</span>':it.decision?(it.decision.choice==="review"?'<span class="chip pending">مراجعة</span>':'<span class="chip issued">مقرر</span>'):'<span class="chip draft">بانتظار قرارك</span>';
+  const itemRow=it=>{ const T=REC_T[it.type], cur=it.decision?.choice||"";
+    return `<div class="panel" style="margin-bottom:8px;padding:12px 14px"><div style="display:flex;gap:10px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap">
+      <div style="flex:1;min-width:260px"><b>${esc(T.t)}</b>${it.no?` <span class="code">${esc(it.no)}</span>`:""}${it.month?` <span class="code">${esc(it.month)}</span>`:""} ${chip(it)}
+       <div class="hint" dir="auto" style="margin-top:3px">${esc(it.detail||"")}</div>
+       ${it.decision?`<div class="hint">القرار: <b>${esc(T.o[cur]||cur)}</b>${it.decision.note?` — ${esc(it.decision.note)}`:""} · ${esc(it.decision.by||"")} ${it.decision.at?new Date(it.decision.at).toLocaleDateString("en-GB"):""}</div>`:""}
+       ${it.done?`<div class="hint" style="color:var(--good)">${esc(it.done.msg||"")}</div>`:""}${it.err?`<div class="hint" style="color:var(--bad)">${esc(it.err)}</div>`:""}</div>
+      <div class="n" style="font-weight:700;white-space:nowrap">${fmt(it.amount)}</div></div>
+     ${adm&&!it.done?`<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;align-items:center">${Object.entries(T.o).map(([k,t])=>`<button class="btn sm ${cur===k?"primary":k===T.s&&!cur?"gold":""}" data-rdec="${esc(it.k)}" data-ch="${k}" title="${k===T.s?"المقترح":""}">${esc(t)}</button>`).join("")}<button class="iconbtn" data-rnote="${esc(it.k)}" title="ملاحظة">✎</button></div>`:""}</div>`; };
+  const L=r.lines||[];
+  return `<div class="top"><div><h1>مطابقة رصيد — ${esc(r.customerName)}</h1><p>كشف بتاريخ ${dmy(r.asOf)} · ${L.length} حركة · ${r.status==="closed"?'<span class="chip paid">مُقفلة</span>':`<span class="chip pending">${recOpen(r)} بند بانتظار القرار</span>`}</p></div>
+   <div class="actions"><a class="btn ghost" href="#soarec">${IC.back}المطابقات</a>${adm&&pendExec?`<button class="btn primary" id="rec-exec">تنفيذ القرارات في النظام (${pendExec})</button>`:""}${adm&&r.customerId?`<a class="btn" href="#statement-${esc(r.customerId)}">كشف العميل في النظام</a>`:""}${isAdmin()&&r.status!=="closed"&&!recOpen(r)?`<button class="btn" id="rec-close">${IC.check}إقفال</button>`:""}</div></div>
+  <div class="kpis mini" style="margin-bottom:12px">
+   <div class="kpi"><div class="l">رصيد كشف الحساب</div><div class="v">${fmt(r.closing)}</div><div class="s">شامل المحتجزات</div></div>
+   <div class="kpi"><div class="l">الرصيد بعد قراراتك</div><div class="v">${fmt(bal)}</div><div class="s">${Math.abs(bal-r.closing)>0.01?`فرق ${fmt(r2(bal-r.closing))} عن الكشف`:"مطابق للكشف"}</div></div>
+   <div class="kpi"><div class="l">رصيد النظام</div><div class="v">${fmt(sysB)}</div><div class="s" style="${Math.abs(sysB-bal)>0.01?"color:var(--bad)":""}">${Math.abs(sysB-bal)>0.01?`فرق ${fmt(r2(sysB-bal))}`:"مطابق"}</div></div>
+   <div class="kpi"><div class="l">رصيد QuickBooks</div><div class="v">${r.qb&&r.qb.balance!=null?fmt(r.qb.balance):"—"}</div><div class="s" style="${r.qb&&Math.abs(r.qb.balance-bal)>0.01?"color:var(--bad)":""}">${r.qb?(Math.abs(r.qb.balance-bal)>0.01?`فرق ${fmt(r2(r.qb.balance-bal))} · ${new Date(r.qb.at).toLocaleDateString("en-GB")}`:"مطابق"):"اضغط «مقارنة QuickBooks»"}</div></div>
+   <div class="kpi"><div class="l">المحتجزات ضمن الرصيد</div><div class="v">${fmt(retT)}</div><div class="s">${ret.length} فاتورة</div></div></div>
+  <div class="tabs" role="tablist">${[["items",`الفروق والقرارات (${(r.items||[]).filter(x=>!/^qb/.test(x.type)).length})`],["qb",`QuickBooks${qbItems.length?` (${qbItems.length})`:""}`],["lines","كشف الحساب"],["ret",`المحتجزات (${ret.length})`]].map(([k,t])=>`<button role="tab" data-rtab="${k}" class="${tab===k?"on":""}">${t}</button>`).join("")}</div>
+  ${tab==="items"?(items.length?Object.entries(items.reduce((g,it)=>((g[it.type]=g[it.type]||[]).push(it),g),{})).map(([t,G])=>{ const more=G.length>12&&!(S.recMore||{})[t], open=G.filter(x=>!x.decision&&!x.done).length;
+     return `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin:16px 0 8px"><h2 style="margin:0;font-size:16px">${esc(REC_T[t].t)} <span class="hint">(${G.length} بند — ${fmt(r2(G.reduce((s,x)=>s+(+x.amount||0),0)))}${open?` — ${open} بانتظار القرار`:""})</span></h2>
+      ${adm&&open>1?`<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><span class="hint">قرار لكل البنود المتبقية:</span>${Object.entries(REC_T[t].o).map(([k,tt])=>`<button class="btn sm" data-rbulk="${t}" data-ch="${k}">${esc(tt)}</button>`).join("")}</div>`:""}</div>
+      ${(more?G.slice(0,12):G).map(itemRow).join("")}${more?`<button class="btn sm ghost" data-rmore="${t}">عرض الـ ${G.length-12} الباقية</button>`:""}`; }).join(""):'<div class="empty"><b>لا توجد فروق مع النظام 👍</b></div>')
+   :tab==="qb"?`<div class="panel"><h2>QuickBooks</h2><p class="hint">آخر تحديث لـ QuickBooks لهذا العميل غالباً كان بقيود شهرية حتى تاريخ القطع. حركات الكشف بعد هذا التاريخ تظهر هنا شهراً بشهر وتختار لكل شهر: <b>تفصيلي</b> (فاتورة QuickBooks لكل فاتورة وتحصيل لكل شيك/تحويل — تظهر أعمار الديون وتُربط التحصيلات بالفواتير) أو <b>ملخص</b> (قيد يومية واحد للشهر بإجمالي الفواتير وإجمالي التحصيلات — أسرع لكن بدون تفاصيل فواتير).</p>
+     <div class="grid g4" style="align-items:end"><label class="f">تاريخ القطع (آخر تحديث في QuickBooks)<input type="date" class="i" id="rq-cut" value="${esc(r.cutoff||"2025-12-31")}" ${adm?"":"disabled"}></label>
+      <label class="f">حساب الإيراد (للملخص والتسوية)<select class="i" id="rq-rev" ${adm?"":"disabled"}>${qbCoa("receipt").filter(a=>/^4|الخدمات|غير مصنف/.test(a[1]||a[2])).map(a=>`<option value="${a[0]}" ${String((r.qbAcc||{}).rev||"48")===a[0]?"selected":""}>${esc((a[1]?a[1]+" · ":"")+a[2])}</option>`).join("")}</select></label>
+      <label class="f">حساب العملاء (A/R)<select class="i" id="rq-ar" ${adm?"":"disabled"}>${[["17","Accounts Receivable (قيود 2025)"],["9","الحسابات المدينة (A/R) — فواتير النظام"]].map(([v,t])=>`<option value="${v}" ${String((r.qbAcc||{}).ar||"17")===v?"selected":""}>${esc(t)}</option>`).join("")}</select></label>
+      <div>${MCP&&adm?`<button class="btn" id="rq-cmp">مقارنة QuickBooks</button>`:""}</div></div>
+     ${r.qb?`<p class="hint" style="margin-top:8px">رصيد QuickBooks الآن <b>${fmt(r.qb.balance)}</b>${r.qb.after?` — منه ${fmt(r.qb.after)} حركات بعد تاريخ القطع`:""} · رصيده في تاريخ القطع <b>${fmt(r.qb.atCut)}</b> · الكشف في نفس التاريخ <b>${fmt(r.qb.soaCut)}</b>.</p>`:""}
+     ${adm&&pendQb&&MCP?`<button class="btn primary" id="rq-post">ترحيل البنود المعتمدة إلى QuickBooks (${pendQb})</button>`:""}<p class="hint" id="rq-res"></p></div>
+     ${qbItems.map(itemRow).join("")}`
+   :tab==="lines"?`<div class="tw"><table class="t"><thead><tr><th>التاريخ</th><th>البيان</th><th class="n">مدين</th><th class="n">دائن</th><th class="n">الرصيد</th><th>في النظام</th></tr></thead><tbody>
+     ${L.map(l=>{ const it=(r.items||[]).find(x=>x.row===l.k||(x.rows||[]).includes(l.k)&&x.type!=="receipts"); const i=l.inv&&invById(l.inv);
+      return `<tr><td class="num">${l.date?dmy(l.date):'<span class="tag">بدون تاريخ</span>'}</td><td dir="auto">${esc(l.desc)}${l.ret?` <span class="tag" title="محتجز">محتجز ${fmt(l.ret.amount)}</span>`:""}</td><td class="n">${l.dr?fmt(l.dr):""}</td><td class="n" style="color:var(--good)">${l.cr?fmt(l.cr):""}</td><td class="n">${fmt(l.bal)}</td>
+       <td>${i?`<a href="#inv-${esc(i.id)}">${esc(dispNo(i))}</a>${l.gross?' <span class="hint">(الكشف بالإجمالي قبل الخصومات)</span>':""}`:""}${it?` <span class="chip ${it.decision?"issued":"pending"}">${esc(REC_T[it.type].t.split(" ")[0])}…</span>`:""}${l.paid?` <span class="chip paid">سُجّل التحصيل</span>`:""}</td></tr>`; }).join("")}
+     </tbody></table></div>`
+   :`<p class="hint">المحتجزات تبقى ضمن رصيد كشف الحساب كما هو، وهذا تقريرها المنفصل. صفحة <a href="#retentions">المحتجزات</a> تتابع مواعيد استحقاقها.</p>
+     ${ret.length?`<div class="tw"><table class="t"><thead><tr><th>الفاتورة</th><th>التاريخ</th><th class="n">النسبة</th><th class="n">المحتجز</th><th>المصدر</th></tr></thead><tbody>${ret.map(x=>`<tr><td class="code">${esc(x.no)}</td><td class="num">${dmy(x.date)}</td><td class="n">${x.pct?x.pct+"%":""}</td><td class="n">${fmt(x.amount)}</td><td>${esc(x.src)}</td></tr>`).join("")}<tr><td colspan="3"><b>الإجمالي</b></td><td class="n"><b>${fmt(retT)}</b></td><td></td></tr></tbody></table></div>`:'<div class="empty"><b>لا محتجزات</b></div>'}`}`;
+}
+function bindRecon(){
+  const r=recById(S.route.arg); if(!r) return;
+  $$("[data-rtab]").forEach(b=>b.onclick=()=>{ S.recTab=b.dataset.rtab; render(); });
+  const setItem=async(k,fn,action)=>{ const x=clone(recById(r.id)); const it=x.items.find(y=>y.k===k); fn(it,x); await saveRec(r.id,{items:x.items,lines:x.lines},action); };
+  $$("[data-rdec]").forEach(b=>b.onclick=()=>setItem(b.dataset.rdec,it=>{ it.decision={choice:b.dataset.ch,note:it.decision?.note||"",by:actor(),at:new Date().toISOString()}; delete it.err; },"قرار مطابقة — "+b.dataset.ch));
+  $$("[data-rmore]").forEach(b=>b.onclick=()=>{ S.recMore={...(S.recMore||{}),[b.dataset.rmore]:true}; render(); });
+  $$("[data-rbulk]").forEach(b=>b.onclick=()=>{ const t=b.dataset.rbulk, ch=b.dataset.ch, n=recById(r.id).items.filter(it=>it.type===t&&!it.decision&&!it.done).length;
+    confirmBox(`تطبيق «${REC_T[t].o[ch]}» على ${n} بند من «${REC_T[t].t}»؟ (البنود اللي قررت فيها قبل كده ما تتغير)`,"تطبيق",async()=>{ const x=clone(recById(r.id)); const at=new Date().toISOString(); x.items.forEach(it=>{ if(it.type===t&&!it.decision&&!it.done) it.decision={choice:ch,note:"قرار جماعي",by:actor(),at}; }); await saveRec(r.id,{items:x.items},`قرار جماعي — ${REC_T[t].t} — ${ch} (${n})`); }); });
+  $$("[data-rnote]").forEach(b=>b.onclick=()=>confirmBox("ملاحظة / سبب القرار:","حفظ",note=>setItem(b.dataset.rnote,it=>{ it.decision={...(it.decision||{choice:"review"}),note:note||"",by:actor(),at:new Date().toISOString()}; },"ملاحظة على بند مطابقة"),false,true));
+  const sv=(f,v)=>{ const el=$(f); if(el) el.onchange=()=>saveRec(r.id,v(el.value),"إعداد QuickBooks للمطابقة"); };
+  sv("#rq-cut",v=>({cutoff:v})); sv("#rq-rev",v=>({qbAcc:{...(recById(r.id).qbAcc||{}),rev:v}})); sv("#rq-ar",v=>({qbAcc:{...(recById(r.id).qbAcc||{}),ar:v}}));
+  const ex=$("#rec-exec"); if(ex) ex.onclick=()=>confirmBox("تنفيذ القرارات المعتمدة في النظام؟ (إضافة الفواتير الناقصة، نقل الفواتير للعميل الصحيح، ثم تسجيل التحصيلات على الفواتير الأقدم أولاً)","تنفيذ",()=>recExecute(r.id));
+  const cl=$("#rec-close"); if(cl) cl.onclick=()=>confirmBox("إقفال المطابقة؟ تبقى للاطلاع فقط.","إقفال",()=>saveRec(r.id,{status:"closed",closedBy:actor(),closedAt:new Date().toISOString()},"إقفال مطابقة رصيد"));
+  const cmp=$("#rq-cmp"); if(cmp) cmp.onclick=()=>recQbCompare(r.id).catch(e=>{ $("#rq-res").textContent="تعذر: "+mcpErr(e); });
+  const qp=$("#rq-post"); if(qp) qp.onclick=()=>confirmBox("ترحيل البنود المعتمدة إلى QuickBooks الآن؟ يُرحّل بنداً بنداً ويتوقف عند أول خطأ، والبنود المرحّلة لا تتكرر.","ترحيل",()=>recQbPost(r.id));
+}
+
+/* ---- execute system decisions ---- */
+async function recExecute(id){
+  const x=clone(recById(id)); const c=custById(x.customerId); let n=0;
+  const mark=(it,msg)=>{ it.done={at:new Date().toISOString(),by:actor(),msg}; n++; };
+  for(const it of x.items){ if(it.done||!it.decision) continue; const d=it.decision.choice; const l=x.lines[it.row];
+    try{
+      if(it.type==="missing"&&d==="add"){ if(S.invoices.some(i=>invKey(i)===it.no&&i.customerId===x.customerId)){ mark(it,"موجودة بالفعل"); continue; }
+        const iid=S.invoices.some(i=>i.id===it.no)?uid("inv"):it.no, now=new Date().toISOString(), amt=r2(it.amount);
+        const doc={kind:"invoice",no:it.no,date:l?.date||x.asOf,dueDate:"",customerId:x.customerId,customerName:c?.nameEn||c?.name||x.customerName,customerNameEn:c?.nameEn||"",lines:[{desc:l?.desc||it.no,unit:"",qty:1,price:amt}],deductions:[],discount:0,payments:[],linked:[],status:"issued",imported:true,source:"soa",subtotal:amt,total:amt,paid:0,balance:amt,year:+(String(l?.date||x.asOf).slice(0,4)),notes:"أُضيفت من مطابقة كشف حساب العميل بتاريخ "+dmy(x.asOf),createdAt:now,createdBy:actor(),issuedAt:now,issuedBy:actor(),history:[{at:now,by:actor(),action:"إضافة من مطابقة كشف الحساب"}]};
+        await Store.save("invoices",iid,doc); S.invoices.push({...doc,id:iid}); if(l) l.inv=iid; mark(it,"أُضيفت للنظام"); }
+      else if(it.type==="othercust"&&d==="move"){ await patchInvoice(it.inv,{customerId:x.customerId,customerName:c?.nameEn||c?.name||x.customerName,customerNameEn:c?.nameEn||""},"نقل الفاتورة إلى "+(c?.nameEn||c?.name)); mark(it,"نُقلت لهذا العميل"); }
+    }catch(e){ it.err=String(e.message||e); }
+  }
+  const rc=x.items.find(it=>it.type==="receipts"&&!it.done&&it.decision?.choice==="record");
+  if(rc){ let tot=0, rest=0;
+    for(const k of rc.rows){ const l=x.lines[k]; if(!l||l.paid) continue;
+      const res=await custPayFIFO(x.customerId,l.cr,{date:l.date,method:/check|cheque|شيك/i.test(l.desc)?"شيك":"تحويل بنكي",ref:(l.desc.match(/\d{5,}/)||[""])[0]||l.desc.slice(0,40),src:"soa"});
+      l.paid={grp:res.grp,alloc:res.alloc.length,rest:res.rest}; tot=r2(tot+l.cr-res.rest); rest=r2(rest+res.rest); }
+    rc.done={at:new Date().toISOString(),by:actor(),msg:`سُجّل ${fmt(tot)} على فواتير العميل${rest>0.01?` — تبقّى ${fmt(rest)} بدون فواتير مفتوحة تقابله (رصيد دائن للعميل في الكشف)`:""}`}; n++; }
+  await saveRec(id,{items:x.items,lines:x.lines},"تنفيذ قرارات مطابقة — "+n); toast(n?`نُفّذ ${n} بند`:"لا توجد بنود جاهزة للتنفيذ");
+}
+
+/* ---- QuickBooks: compare and post ---- */
+async function recQbCust(x){ const c=custById(x.customerId); if(c?.qbId) return c.qbId; return await qbFindCustomer({customerId:x.customerId,customerName:x.customerName}); }
+async function recQbCompare(id){
+  const res=$("#rq-res"); res.textContent="جارٍ القراءة من QuickBooks…";
+  const x=clone(recById(id)), cut=x.cutoff||"2025-12-31", qid=await recQbCust(x);
+  const ct=arrOf(await mcpCall(SRV.qb,"contacts_search",{ids:[String(qid)]}))[0]; const balance=r2(+(ct?.balance||0));
+  const T=arrOf(await mcpCall(SRV.qb,"transactions_search",{contact_ids:[String(qid)],date_from:addDaysISO(cut,1),limit:200}));
+  let after=0; for(const t of T){ if(t.voided) continue; const v=+(t.total||0); if(t.type==="Invoice") after+=v; else if(t.type==="Payment"||t.type==="CreditMemo") after-=v; }
+  after=r2(after);
+  // statement balance at the cutoff: last dated row on/before it, plus undated rows right after it
+  let soaCut=0, pos=-1; x.lines.forEach((l,ix)=>{ if(l.date&&l.date<=cut){ soaCut=l.bal; pos=ix; } });
+  for(let ix=pos+1;ix<x.lines.length&&!x.lines[ix].date;ix++){ soaCut=x.lines[ix].bal; pos=ix; }
+  const atCut=r2(balance-after);
+  x.qb={balance,after,atCut,soaCut:r2(soaCut),qbId:String(qid),at:new Date().toISOString(),txAfter:T.length};
+  // rebuild QuickBooks items, keeping decisions already taken
+  const old={}; for(const it of x.items) if(/^qb/.test(it.type)) old[it.k]=it;
+  x.items=x.items.filter(it=>!/^qb/.test(it.type));
+  const dcut=r2(soaCut-atCut);
+  if(Math.abs(dcut)>0.01) x.items.push({...(old["qbye"]||{}),k:"qbye",type:"qbye",amount:dcut,detail:`في ${dmy(cut)}: الكشف ${fmt(soaCut)} — QuickBooks ${fmt(atCut)}. الفرق ${fmt(dcut)} (${dcut>0?"QuickBooks أقل":"QuickBooks أعلى"}). راجع قيود «Adj» وفواتير آخر الشهر قبل التسوية.`});
+  const M={}; let curM=null;
+  x.lines.forEach((l,ix)=>{ if(ix<=pos) return; if(l.date) curM=l.date.slice(0,7); const m=curM||cut.slice(0,7); (M[m]=M[m]||[]).push(l.k); });
+  for(const [m,keys] of Object.entries(M).sort()){ const Ls=keys.map(k=>x.lines[k]); const inv=r2(Ls.reduce((s,l)=>s+l.dr,0)), rcv=r2(Ls.reduce((s,l)=>s+l.cr,0));
+    x.items.push({...(old["qbm-"+m]||{}),k:"qbm-"+m,type:"qbmon",month:m,rows:keys,amount:r2(inv-rcv),detail:`${Ls.filter(l=>l.dr).length} فاتورة بـ ${fmt(inv)} · ${Ls.filter(l=>l.cr).length} تحصيل بـ ${fmt(rcv)}`}); }
+  await saveRec(id,{qb:x.qb,items:x.items},"مقارنة رصيد QuickBooks");
+  toast(`QuickBooks: ${fmt(balance)} — الكشف بعد القرارات: ${fmt(recBalance(recById(id)))}`);
+}
+async function recQbPost(id){
+  const res=$("#rq-res"); const x=clone(recById(id)); const qid=x.qb?.qbId||await recQbCust(x);
+  const ar=String((x.qbAcc||{}).ar||"17"), rev=String((x.qbAcc||{}).rev||"48"), bank=qbFundId("bank");
+  const rejected=new Set(); for(const it of x.items){ const d=it.decision?.choice; if(it.type==="adj"&&d==="reject") rejected.add(it.row); if(it.type==="dup"&&d==="reject") (it.rows||[]).slice(1).forEach(k=>rejected.add(k)); }
+  const findDoc=async(type,doc)=>arrOf(await mcpCall(SRV.qb,"transactions_search",{types:[type],doc_number:doc,limit:2}))[0];
+  const je=async(doc,date,lines,memo)=>{ const ex=await findDoc("JournalEntry",doc); if(ex) return {id:String(ex.id),linked:true};
+    const p=await mcpCall(SRV.qb,"transactions_create",{type:"JournalEntry",doc_number:doc,txn_date:date,memo,lines}); let jid=p&&(p.id||p.transaction?.id||p.details?.id);
+    if(!jid){ const c=await findDoc("JournalEntry",doc); jid=c&&c.id; } if(!jid) throw new Error("لم يتأكد إنشاء القيد "+doc+" — تحقق في QuickBooks قبل الإعادة"); return {id:String(jid)}; };
+  const tag=String(x.customerName||"").replace(/[^A-Za-z]/g,"").slice(0,4).toUpperCase()||"CUST";
+  const jl=(post,acc,amt,desc,ent)=>({kind:"Journal",posting_type:post,account_id:acc,amount:String(r2(amt)),description:String(desc||"").slice(0,4000),...(ent?{entity_id:String(qid),entity_type:"Customer"}:{})});
+  let n=0;
+  for(const it of x.items){ if(!/^qb/.test(it.type)||it.done||!it.decision) continue; const d=it.decision.choice; if(!["detail","summary","adjust"].includes(d)) continue;
+    try{ res.textContent=`جارٍ ترحيل ${it.month||"التسوية"}…`;
+      if(it.type==="qbye"){ const a=Math.abs(it.amount), doc=`SOA-ADJ-${tag}-${(x.cutoff||"").replace(/-/g,"").slice(2)}`.slice(0,21);
+        const L=it.amount>0?[jl("Debit",ar,a,"Statement reconciliation adjustment",true),jl("Credit",rev,a,"Statement reconciliation adjustment")]:[jl("Debit",rev,a,"Statement reconciliation adjustment"),jl("Credit",ar,a,"Statement reconciliation adjustment",true)];
+        const r=await je(doc,x.cutoff,L,`Customer statement reconciliation ${x.customerName} as at ${x.cutoff}${it.decision.note?" — "+it.decision.note:""}`); it.done={at:new Date().toISOString(),by:actor(),msg:`قيد تسوية ${doc}${r.linked?" (موجود مسبقاً)":""}`,qb:r.id}; n++; continue; }
+      const Ls=(it.rows||[]).map(k=>x.lines[k]).filter(l=>l&&!rejected.has(l.k)), mEnd=lastDayOf(it.month); const date=l=>l.date||(mEnd>todayISO()?todayISO():mEnd);
+      if(d==="summary"){ const inv=r2(Ls.reduce((s,l)=>s+l.dr,0)), rcv=r2(Ls.reduce((s,l)=>s+l.cr,0)), doc=`SOA-${tag}-${it.month.replace("-","")}`.slice(0,21), L=[];
+        if(inv>0) L.push(jl("Debit",ar,inv,`Invoices ${it.month}: `+Ls.filter(l=>l.dr).map(l=>l.no||l.desc).join(", "),true),jl("Credit",rev,inv,`Invoices ${it.month}`));
+        if(rcv>0) L.push(jl("Debit",bank,rcv,`Collections ${it.month}`),jl("Credit",ar,rcv,`Collections ${it.month}: `+Ls.filter(l=>l.cr).map(l=>l.desc).join(", "),true));
+        if(L.length){ const r=await je(doc,date({}),L,`${x.customerName} — statement ${it.month} (summary)`); it.done={at:new Date().toISOString(),by:actor(),msg:`قيد ملخص ${doc}${r.linked?" (موجود مسبقاً)":""}`,qb:r.id}; n++; } continue; }
+      // detail: an invoice per statement invoice, a payment per receipt (applied to the oldest open QuickBooks invoices)
+      const itemId=await qbEnsureItem(); it.posted=it.posted||{};
+      for(const l of Ls){ if(it.posted[l.k]) continue;
+        if(l.dr>0&&l.no){ const no=l.no.slice(0,21), ex=await findDoc("Invoice",no); let iid=ex&&ex.id;
+          if(!iid){ const p=await mcpCall(SRV.qb,"transactions_create",{type:"Invoice",contact_id:String(qid),txn_date:date(l),due_date:qbDue(date(l),Number(S.settings.qb?.terms)||30),doc_number:no,memo:("From customer statement | "+l.desc).slice(0,4000),lines:[{kind:"Item",item_id:itemId,description:l.desc.slice(0,4000),quantity:1,unit_price:String(r2(l.dr)),amount:String(r2(l.dr))}]});
+            iid=p&&(p.id||p.transaction?.id||p.details?.id); if(!iid){ const c=await findDoc("Invoice",no); iid=c&&c.id; } if(!iid) throw new Error("لم يتأكد إنشاء الفاتورة "+no); }
+          it.posted[l.k]="inv:"+iid; }
+        else if(l.dr>0){ const doc=`SOA-${tag}-${it.month.replace("-","")}-${l.k}`.slice(0,21); const r=await je(doc,date(l),[jl("Debit",ar,l.dr,l.desc||"Adjustment",true),jl("Credit",rev,l.dr,l.desc||"Adjustment")],`${x.customerName} — ${l.desc||"adjustment"}`); it.posted[l.k]="je:"+r.id; }
+        else if(l.cr>0){ const ref=(l.desc.match(/\d{5,}/)||[""])[0];
+          const memoTag=`SOA ${tag} ${l.date||it.month} ${r2(l.cr)}`;
+          const dup=arrOf(await mcpCall(SRV.qb,"transactions_search",{types:["Payment"],contact_ids:[String(qid)],memo:memoTag,limit:2}))[0];
+          if(dup){ it.posted[l.k]="pay:"+dup.id; continue; }
+          const open=arrOf(await mcpCall(SRV.qb,"transactions_search",{types:["Invoice"],contact_ids:[String(qid)],status:"open",order:"asc",limit:100}));
+          let left=r2(l.cr); const PL=[]; for(const o of open){ if(left<=0.004) break; const a=r2(Math.min(left,+(o.balance||0))); if(a<=0) continue; left=r2(left-a); PL.push({kind:"Payment",amount:String(a),linked_transactions:[{id:String(o.id),type:"Invoice"}]}); }
+          const p=await mcpCall(SRV.qb,"transactions_create",{type:"Payment",contact_id:String(qid),total:String(r2(l.cr)),txn_date:date(l),account_id:bank,memo:(memoTag+" | "+l.desc).slice(0,4000),...(ref?{check_number:ref}:{}),...(PL.length?{lines:PL}:{})});
+          const pid=p&&(p.id||p.transaction?.id||p.details?.id); if(!pid) throw new Error("لم يتأكد إنشاء التحصيل "+l.desc+" — تحقق في QuickBooks قبل الإعادة"); it.posted[l.k]="pay:"+pid; }
+        await saveRec(id,{items:x.items},"ترحيل حركة إلى QuickBooks"); }
+      it.done={at:new Date().toISOString(),by:actor(),msg:`رُحّل تفصيلياً: ${Object.keys(it.posted).length} حركة`}; n++;
+    }catch(e){ it.err="توقف: "+mcpErr(e); await saveRec(id,{items:x.items},"خطأ ترحيل QuickBooks"); res.textContent=it.err; return; }
+    await saveRec(id,{items:x.items},"ترحيل بند مطابقة إلى QuickBooks"); }
+  res.textContent=n?`تم ترحيل ${n} بند. اضغط «مقارنة QuickBooks» للتأكد من الرصيد.`:"لا توجد بنود معتمدة للترحيل";
+}
+
+/* ---- bank: who paid this deposit? ---- */
+function colCandidates(l){
+  const out=[], seen=new Set(), add=(c,why,inv)=>{ if(!c||seen.has(c.id+(inv||""))) return; seen.add(c.id+(inv||"")); out.push({c,why,inv}); };
+  for(const i of S.invoices) if(confirmed(i)&&Math.abs(calc(i).balance-l.amount)<0.01) add(custById(i.customerId),`فاتورة ${dispNo(i)} رصيدها نفس المبلغ`,i.id);
+  const d=recNorm(l.desc); if(d) for(const c of S.customers){ const w=(recNorm(c.nameEn||"")+" "+recNorm(c.name||"")).split(" ").filter(x=>x.length>3); if(w.some(x=>d.includes(x))) add(c,"اسم العميل في بيان الحركة"); }
+  for(const r of S.recons||[]) for(const x of r.lines||[]) if(x.cr&&Math.abs(x.cr-l.amount)<0.01&&x.date&&dayDiff(x.date,l.date)<=20) add(custById(r.customerId),`تحصيل بنفس المبلغ في كشف حسابه (${dmy(x.date)})`);
+  return out.filter(x=>x.c).slice(0,8);
+}
+function colModal(st, l, done){
+  const C=colCandidates(l);
+  modal(`<h3>من الدافع؟ إيداع ${fmt(l.amount)} — ${dmy(l.date)}</h3><p class="hint" dir="auto">${esc(l.desc)}</p>
+   ${C.length?`<p class="hint">ترشيحات:</p><div class="checkl">${C.map((x,ix)=>`<label><input type="radio" name="colc" value="${ix}" ${ix===0&&C.length===1?"checked":""}><span>${esc(x.c.nameEn||x.c.name)}</span><span class="hint">${esc(x.why)}</span></label>`).join("")}</div>`:'<p class="hint">جهة التحصيل غير واضحة من البيان — اختر العميل.</p>'}
+   <label class="f" style="margin-top:8px">أو اختر العميل<select class="i" id="colc-s"><option value="">—</option>${S.customers.slice().sort((a,b)=>(a.nameEn||a.name||"").localeCompare(b.nameEn||b.name||"")).map(c=>`<option value="${esc(c.id)}">${esc(c.nameEn||c.name)}</option>`).join("")}</select></label>
+   <p class="hint" id="colc-info"></p>
+   <div class="foot"><button class="btn" data-close>إلغاء</button><button class="btn primary" id="colc-ok">تسجيل التحصيل</button></div>`,(bg,close)=>{
+    const pick=()=>{ const s=$("#colc-s",bg).value; if(s) return {cid:s}; const r=bg.querySelector("input[name=colc]:checked"); if(!r) return null; const x=C[+r.value]; return {cid:x.c.id,inv:x.inv}; };
+    const info=()=>{ const p=pick(); if(!p){ $("#colc-info",bg).textContent=""; return; } const open=custOpenInvs(p.cid), t=r2(open.reduce((s,i)=>s+calc(i).balance,0));
+      $("#colc-info",bg).innerHTML=`فواتير مفتوحة: ${open.length} بإجمالي ${fmt(t)} — يُوزَّع المبلغ على الأقدم أولاً${p.inv?" (بدءاً بالفاتورة المرشحة)":""}.${t+0.01<l.amount?`<br><b style="color:var(--bad)">المبلغ أكبر من المفتوح بـ ${fmt(r2(l.amount-t))} — الباقي يحتاج سند قبض (دفعة مقدمة).</b>`:""}`; };
+    bg.addEventListener("change",info); info();
+    $("#colc-ok",bg).onclick=async()=>{ const p=pick(); if(!p){ toast("اختر العميل"); return; } close();
+      const res=await custPayFIFO(p.cid,l.amount,{date:l.date,method:/cheque|chq|شيك/i.test(l.desc)?"شيك":"تحويل بنكي",ref:l.ref||l.desc.slice(0,40),src:"bank"},p.inv);
+      if(res.alloc.length) await done({key:"g:"+res.grp,label:`تحصيل ${res.alloc.map(a=>a.no).slice(0,3).join("، ")}${res.alloc.length>3?"…":""} — ${(custById(p.cid)||{}).nameEn||(custById(p.cid)||{}).name||""}`},res);
+      toast(res.rest>0.01?`سُجّل ${fmt(r2(l.amount-res.rest))} — الباقي ${fmt(res.rest)} أنشئ له سند قبض`:`سُجّل التحصيل على ${res.alloc.length} فاتورة`); }; });
+}
+const bankUnknownIn = () => { let n=0; for(const s of S.stmts||[]) if(s.status!=="closed") for(const l of s.lines||[]) if(l.dir==="in"&&!l.match&&!l.ignored) n++; return n; };
 
 /* ---------------- events ---------------- */
 function bind(){
@@ -4002,6 +4350,8 @@ function bind(){
   if(r==="customer") bindCustomer();
   if(r==="config") bindSettings();
   if(r==="automation") bindAutomation();
+  if(r==="soarec") bindRecons();
+  if(r==="rec") bindRecon();
   if(r==="treasury") bindTreasury();
   if(r==="vch") bindVoucher();
   if(r==="bank") bindBank();
@@ -4234,6 +4584,7 @@ function bindSettings(){
       for(const c of d.lpos||[]){ const {id,...x}=c; if(okId(id)){ await Store.save("lpos",id,x); n++; } }
       for(const c of d.vouchers||[]){ const {id,...x}=c; if(okId(id)){ await Store.save("vouchers",id,x); n++; } }
       for(const c of d.bankstmts||[]){ const {id,...x}=c; if(okId(id)){ await Store.save("bankstmts",id,x); n++; } }
+      for(const c of d.recons||[]){ const {id,...x}=c; if(okId(id)){ await Store.save("recons",id,x); n++; } }
       for(const t of d.chequeTemplates||[]){ const {id,...x}=t; if(okId(id)){ await Store.save("templates",id,x); n++; } }
       if(d.chequeConfig&&S.mode==="cloud"){ try{ await DB.doc("config/main").set(d.chequeConfig); }catch(e){} }
       if(d.settings&&S.isPlatformAdmin){ const st=deepMerge(S.settings,d.settings); delete st.users; await Store.saveSettings(st); }
