@@ -446,7 +446,7 @@ const ROLES = {admin:"مسؤول النظام (Admin)", manager:"المدير", 
 /* the manager runs the business (approve, cancel, credit notes, reports, treasury approval) but does not manage users, settings or backups */
 const MANAGER_DENY = new Set(["settings","automation","users","backup"]);
 /* what each role may do; admin may do everything */
-const ACCOUNTANT_CAN = new Set(["labor","treasury","lpo","invoices","edit","submit","print","pay","customers","register","send"]);
+const ACCOUNTANT_CAN = new Set(["hr","labor","treasury","lpo","invoices","edit","submit","print","pay","customers","register","send"]);
 /* built-in accounts used until the admin saves their own; both must change the temporary password at first login */
 const DEFAULT_USERS = [{"u": "admin", "name": "CEO", "role": "admin", "salt": "9858c433283d5896dba86956", "hash": "8c3041cfb45193859229bc73925f5e846d8fb4e25acde766c2a6785eb57e9b03", "active": true, "mustChange": true}, {"u": "accountant", "name": "المحاسب", "role": "accountant", "salt": "8c9607a780ba23edea1cad41", "hash": "ce036a645e3f6e8d2dcc2a5154b775b56ce3891d07215f66af03e6fb8460d382", "active": true, "mustChange": true}];
 
@@ -642,7 +642,7 @@ function localLoad(){
   S.invoices=Object.entries(d.invoices||{}).map(([id,v])=>({...v,id}));
   S.customers=Object.entries(d.customers||{}).map(([id,v])=>({...v,id}));
   S.settings=deepMerge(DEFAULT_SETTINGS, d.settings||{});
-  S.counters=d.counters||{}; S.users=d.users||{}; S.meta=d.meta||{}; S.lpos=Object.entries(d.lpos||{}).map(([id,v])=>({...v,id})); S.vouchers=Object.entries(d.vouchers||{}).map(([id,v])=>({...v,id})); S.stmts=Object.entries(d.bankstmts||{}).map(([id,v])=>({...v,id})); S.recons=Object.entries(d.recons||{}).map(([id,v])=>({...v,id})); S.labor=Object.entries(d.labor||{}).map(([id,v])=>({...v,id}));
+  S.counters=d.counters||{}; S.users=d.users||{}; S.meta=d.meta||{}; S.lpos=Object.entries(d.lpos||{}).map(([id,v])=>({...v,id})); S.vouchers=Object.entries(d.vouchers||{}).map(([id,v])=>({...v,id})); S.stmts=Object.entries(d.bankstmts||{}).map(([id,v])=>({...v,id})); S.recons=Object.entries(d.recons||{}).map(([id,v])=>({...v,id})); S.labor=Object.entries(d.labor||{}).map(([id,v])=>({...v,id})); S.hr=Object.entries(d.hr||{}).map(([id,v])=>({...v,id}));
   S.loaded={inv:true,cus:true,set:true,users:true};
   sortData(); renderSoon();
 }
@@ -692,6 +692,7 @@ function subscribe(){
   DB.collection("vouchers").onSnapshot(snap=>{ S.vouchers=snap.docs.map(d=>({...d.data(),id:d.id})); renderSoon(); }, ()=>{});
   DB.collection("recons").onSnapshot(snap=>{ S.recons=snap.docs.map(d=>({...d.data(),id:d.id})); renderSoon(); }, ()=>{});
   DB.collection("bankstmts").onSnapshot(snap=>{ S.stmts=snap.docs.map(d=>({...d.data(),id:d.id})); renderSoon(); }, ()=>{});
+  DB.collection("hr").onSnapshot(snap=>{ S.hr=snap.docs.map(d=>({...d.data(),id:d.id})); renderSoon(); }, ()=>{});
   DB.collection("labor").onSnapshot(snap=>{ S.labor=snap.docs.map(d=>({...d.data(),id:d.id})); renderSoon(); }, ()=>{});
   DB.collection("lpos").onSnapshot(snap=>{ S.lpos=snap.docs.map(d=>({...d.data(),id:d.id})); renderSoon(); }, ()=>{});
   DB.collection("meta").onSnapshot(snap=>{ const m={}; snap.docs.forEach(d=>m[d.id]=d.data()); S.meta=m; }, ()=>{});
@@ -758,17 +759,17 @@ const daysUntil = iso => Math.round((new Date(iso+"T00:00:00")-new Date(todayISO
 const RET_AR={held:"محتجزة",due:"تستحق خلال 30 يوماً",expired:"انتهت المدة — للتحصيل",released:"تم التحصيل"};
 const RET_CHIP={held:"issued",due:"pending",expired:"cancelled-red",released:"paid"};
 const retAlerts = () => S.invoices.map(retInfo).filter(r=>r&&(r.status==="due"||r.status==="expired")).length;
-const ROUTE_PERM = {labor:"labor", lteam:"labor", soarec:"treasury", rec:"treasury", treasury:"treasury", vch:"treasury", bank:"treasury", stmt:"treasury", lpos:"lpo", lpo:"lpo", automation:"automation", retentions:"retention", cheques:"cheques", approvals:"approve", dashboard:"dashboard", invoices:"invoices", special:"invoices", new:"edit", edit:"edit", inv:"invoices", register:"register", reports:"reports", customers:"customers", customer:"customers", statement:"statement", config:"settings", audit:"audit", sequences:"reports", rcpt:"print"};
+const ROUTE_PERM = {hr:"hr", hremp:"hr", labor:"labor", lteam:"labor", soarec:"treasury", rec:"treasury", treasury:"treasury", vch:"treasury", bank:"treasury", stmt:"treasury", lpos:"lpo", lpo:"lpo", automation:"automation", retentions:"retention", cheques:"cheques", approvals:"approve", dashboard:"dashboard", invoices:"invoices", special:"invoices", new:"edit", edit:"edit", inv:"invoices", register:"register", reports:"reports", customers:"customers", customer:"customers", statement:"statement", config:"settings", audit:"audit", sequences:"reports", rcpt:"print"};
 function parseHash(){
   const h=decodeURIComponent((location.hash||"").slice(1));
-  const simple=["labor","soarec","treasury","bank","lpos","automation","retentions","cheques","approvals","dashboard","invoices","special","register","reports","customers","config","audit","sequences"];
+  const simple=["hr","labor","soarec","treasury","bank","lpos","automation","retentions","cheques","approvals","dashboard","invoices","special","register","reports","customers","config","audit","sequences"];
   if(!h) return {name:"", arg:""};
   if(simple.includes(h)) return {name:h, arg:""};
   if(h==="new"||h==="new-invoice") return {name:"new",arg:"invoice"};
   if(h==="new-proforma") return {name:"new",arg:"proforma"};
   if(h==="new-special") return {name:"new",arg:"special"};
   let m=h.match(/^rcpt-(.+)-(\d+)$/); if(m) return {name:"rcpt",arg:m[1],k:+m[2]};
-  m=h.match(/^(lteam|rec|vch|stmt|lpo|inv|edit|doc-credit|doc-invoice|doc-completion|doc-warranty|doc-cover|doc-delivery|doc-pack|customer|statement)-(.+)$/);
+  m=h.match(/^(hremp|lteam|rec|vch|stmt|lpo|inv|edit|doc-credit|doc-invoice|doc-completion|doc-warranty|doc-cover|doc-delivery|doc-pack|customer|statement)-(.+)$/);
   if(m) return {name:m[1],arg:m[2]};
   return {name:"",arg:""};
 }
@@ -832,11 +833,11 @@ const IC = {
 
 /* ---------------- shell ---------------- */
 const NAV=[
-  ["dashboard","لوحة التحكم",IC.dash,"dashboard"],["approvals","بانتظار الاعتماد",IC.check,"approve"],["retentions","المحتجزات",IC.lock,"retention"],["invoices","الفواتير",IC.inv,"invoices"],["new","فاتورة جديدة",IC.plus,"edit"],["lpos","أوامر الشراء (LPO)",IC.inbox,"lpo"],["treasury","الخزينة والسندات",IC.wallet,"treasury"],["bank","البنك والمطابقة",IC.bank,"treasury"],["soarec","مطابقة أرصدة العملاء",IC.users,"treasury"],["labor","العمالة الخارجية",IC.users,"labor"],
+  ["dashboard","لوحة التحكم",IC.dash,"dashboard"],["approvals","بانتظار الاعتماد",IC.check,"approve"],["retentions","المحتجزات",IC.lock,"retention"],["invoices","الفواتير",IC.inv,"invoices"],["new","فاتورة جديدة",IC.plus,"edit"],["lpos","أوامر الشراء (LPO)",IC.inbox,"lpo"],["treasury","الخزينة والسندات",IC.wallet,"treasury"],["bank","البنك والمطابقة",IC.bank,"treasury"],["soarec","مطابقة أرصدة العملاء",IC.users,"treasury"],["labor","العمالة الخارجية",IC.users,"labor"],["hr","الموارد البشرية",IC.users,"hr"],
   ["special","الفواتير المجمعة",IC.stack,"invoices"],["register","سجل المستندات",IC.reg,"register"],["reports","التقارير",IC.rep,"reports"],["cheques","الشيكات",IC.cheque,"cheques"],["automation","الأتمتة والتكامل",IC.bolt,"automation"],
   ["sep"],["customers","العملاء",IC.users,"customers"],["sequences","التسلسل",IC.hash,"reports"],["audit","سجل التدقيق",IC.shield,"audit"],["config","الإعدادات",IC.gear,"settings"]
 ];
-function navActive(n){ const r=S.route.name; if(n==="soarec") return r==="soarec"||r==="rec"; if(n==="labor") return r==="labor"||r==="lteam"; if(n==="treasury") return r==="treasury"||r==="vch"; if(n==="bank") return r==="bank"||r==="stmt"; if(n==="lpos") return r==="lpos"||r==="lpo"; if(n==="invoices") return ["invoices","inv","edit","rcpt"].includes(r)||r.startsWith("doc"); if(n==="customers") return ["customers","customer","statement"].includes(r); return r===n; }
+function navActive(n){ const r=S.route.name; if(n==="soarec") return r==="soarec"||r==="rec"; if(n==="labor") return r==="labor"||r==="lteam"; if(n==="hr") return r==="hr"||r==="hremp"; if(n==="treasury") return r==="treasury"||r==="vch"; if(n==="bank") return r==="bank"||r==="stmt"; if(n==="lpos") return r==="lpos"||r==="lpo"; if(n==="invoices") return ["invoices","inv","edit","rcpt"].includes(r)||r.startsWith("doc"); if(n==="customers") return ["customers","customer","statement"].includes(r); return r===n; }
 function connLabel(){ return S.mode==="cloud" ? (S.stale?'<span class="conn"><i class="dot warn"></i>البيانات قد لا تكون محدّثة</span>':'<span class="conn"><i class="dot ok"></i>متصل بقاعدة البيانات السحابية</span>')
     : S.mode==="local" ? '<span class="conn"><i class="dot warn"></i>وضع محلي — الحفظ في هذا المتصفح</span>' : '<span class="conn"><i class="dot"></i>جارٍ الاتصال…</span>'; }
 function shell(content){
@@ -900,6 +901,8 @@ function render(){
     else if(r==="bank") html=viewBank();
     else if(r==="stmt") html=viewStmt(S.route.arg);
     else if(r==="lpos") html=viewLpos();
+    else if(r==="hr") html=viewHR();
+    else if(r==="hremp") html=viewHREmp(S.route.arg);
     else if(r==="labor") html=viewLabor();
     else if(r==="lteam") html=viewLabTeam(S.route.arg);
     else if(r==="lpo") html=viewLpo(S.route.arg);
@@ -2538,7 +2541,7 @@ async function backupData(){
   const out={app:"alharam-invoices",version:3,appVersion:APP_VERSION,exportedAt:new Date().toISOString(),settings:st,counters:S.counters,meta:S.meta||{},customers:S.customers,invoices:S.invoices,cheques:[],chequeTemplates:[],chequeConfig:null};
   if(S.mode==="cloud"){
     const all=async c=>{ try{ const sn=await DB.collection(c).limit(1000).get(); return sn.docs.map(d=>({...d.data(),id:d.id})); }catch(e){ return []; } };
-    out.lpos=await all("lpos"); out.vouchers=await all("vouchers"); out.bankstmts=await all("bankstmts"); out.recons=await all("recons"); out.labor=await all("labor"); out.cheques=await all("cheques"); out.chequeTemplates=await all("templates"); S.chqs=out.cheques;
+    out.lpos=await all("lpos"); out.vouchers=await all("vouchers"); out.bankstmts=await all("bankstmts"); out.recons=await all("recons"); out.labor=await all("labor"); out.hr=await all("hr"); out.cheques=await all("cheques"); out.chequeTemplates=await all("templates"); S.chqs=out.cheques;
     try{ const c=await DB.doc("config/main").get(); out.chequeConfig=c.exists?c.data():null; }catch(e){}
   } else { const d=lsRead(); out.cheques=Object.entries(d.cheques||{}).map(([id,v])=>({...v,id})); out.chequeTemplates=Object.entries(d.templates||{}).map(([id,v])=>({...v,id})); }
   out.counts={invoices:out.invoices.length,customers:out.customers.length,cheques:out.cheques.length,chequeTemplates:out.chequeTemplates.length};
@@ -3927,6 +3930,8 @@ function bind(){
   if(r==="bank") bindBank();
   if(r==="stmt") bindStmt();
   if(r==="lpos") bindLpos();
+  if(r==="hr") bindHR();
+  if(r==="hremp") bindHREmp();
   if(r==="labor") bindLabor();
   if(r==="lteam") bindLabTeam();
   if(r==="lpo") bindLpo();
@@ -4157,6 +4162,7 @@ function bindSettings(){
       for(const c of d.vouchers||[]){ const {id,...x}=c; if(okId(id)){ await Store.save("vouchers",id,x); n++; } }
       for(const c of d.bankstmts||[]){ const {id,...x}=c; if(okId(id)){ await Store.save("bankstmts",id,x); n++; } }
       for(const c of d.labor||[]){ const {id,...x}=c; if(okId(id)){ await Store.save("labor",id,x); n++; } }
+      for(const c of d.hr||[]){ const {id,...x}=c; if(okId(id)){ await Store.save("hr",id,x); n++; } }
       for(const c of d.recons||[]){ const {id,...x}=c; if(okId(id)){ await Store.save("recons",id,x); n++; } }
       for(const t of d.chequeTemplates||[]){ const {id,...x}=t; if(okId(id)){ await Store.save("templates",id,x); n++; } }
       if(d.chequeConfig&&S.mode==="cloud"){ try{ await DB.doc("config/main").set(d.chequeConfig); }catch(e){} }
@@ -4399,6 +4405,426 @@ function labExport(){
   const rows=[]; T.forEach(t=>labEntries(t.id).forEach(e=>rows.push({"الفريق":t.name,"التاريخ":e.date,"النوع":LAB_KIND[e.kind],"البيان":e.kind==="day"?(e.rows||[]).filter(r=>+r.att>0).map(r=>r.name+"×"+r.att).join("، "):(e.desc||""),"له":LAB_SIGN[e.kind]>0?e.amount:"","عليه":LAB_SIGN[e.kind]<0?e.amount:""})));
   XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(rows),"الحركات");
   saveFile(`Alharam-Labor-${todayISO()}.xlsx`, new Blob([XLSX.write(wb,{type:"array",bookType:"xlsx"})]));
+}
+
+
+/* ================= الموارد البشرية (HR): الموظفون، الحضور، الإجازات، الرواتب، ملف SIF ================= */
+const HR_ST={P:"حاضر",A:"غائب",L:"إجازة",S:"إعارة",M:"مأمورية",O:"راحة"};
+const HR_STC={P:"paid",A:"cancelled-red",L:"pending",S:"issued",M:"issued",O:"draft"};
+const HR_LV={annual:["إجازة سنوية",true],sick:["إجازة مرضية",true],unpaid:["إجازة بدون راتب",false],emergency:["إجازة طارئة",true],hajj:["حج / ظروف خاصة",true]};
+const HR_ADJ={bonus:["مكافأة",1],advance:["سلفة",-1],penalty:["جزاء",-1],deduct:["خصم",-1]};
+const HR_BANKS=["CBQ","QNB","DHB","ABQ","QIIB","MAR","QIB","DUKHAN","HSBC","Other"];
+const HR_TITLES=["عامل زراعة","عامل صيانة","سائق","مشرف","فني كهرباء","فني سباكة","فني تكييف","نجار","دهان","عامل نظافة","مهندس","محاسب","إداري"];
+const HR_DEF={baseDays:30,shiftHours:8,otRate:1.25,restRate:1.5,restDays:[5],alertDays:30,employerEID:"",payerIBAN:"",payerBank:"CBQ",sites:["المكتب الرئيسي","قسم الصيانة العامة","قسم الزراعة العامة"],shifts:{}};
+const hrDocs = () => S.hr||[];
+const hrCfg = () => ({...HR_DEF,...(hrDocs().find(d=>d.id==="hr-cfg")||{})});
+const hrEmps = all => hrDocs().filter(d=>d.kind==="emp"&&(all||d.status!=="terminated")).sort((a,b)=>String(a.site||"").localeCompare(String(b.site||""),"ar")||String(a.name||"").localeCompare(String(b.name||""),"ar"));
+const hrEmp = id => hrDocs().find(d=>d.kind==="emp"&&d.id===id);
+const hrOf = k => hrDocs().filter(d=>d.kind===k&&!d.cancelled);
+const hrSites = () => { const c=hrCfg(), s=new Set(c.sites||[]); hrEmps(true).forEach(e=>e.site&&s.add(e.site)); return [...s]; };
+const hrHol = date => hrOf("hol").find(h=>h.date===date);
+const hrDow = iso => new Date(iso+"T12:00:00").getDay();
+const hrRest = iso => { const h=hrHol(iso); return h?!h.workday:(hrCfg().restDays||[5]).includes(hrDow(iso)); };
+const hrDim = ym => new Date(+ym.slice(0,4), +ym.slice(5,7), 0).getDate();
+const hrDays = (a,b) => Math.round((new Date(b+"T12:00:00")-new Date(a+"T12:00:00"))/864e5)+1;
+const hrOverlap = (a1,a2,b1,b2) => { const s=a1>b1?a1:b1, e=a2<b2?a2:b2; return s<=e?hrDays(s,e):0; };
+const hrGross = e => r2((+e.salary||0)+(+e.housing||0)+(+e.food||0)+(+e.transport||0)+(+e.otherAllow||0));
+const hrDaysLeft = iso => iso?Math.ceil((new Date(iso+"T12:00:00")-new Date(todayISO()+"T12:00:00"))/864e5):null;
+const hrDocState = iso => { const d=hrDaysLeft(iso); return d==null?["—","draft"]:d<0?["منتهية","cancelled-red"]:d<=hrCfg().alertDays?["تنتهي خلال "+d+" يوم","pending"]:["سارية","paid"]; };
+const hrLeaveOn = (eid,date) => hrOf("leave").find(l=>l.eid===eid&&l.from<=date&&l.to>=date);
+const hrSecOn = (eid,date) => hrOf("sec").find(s=>s.eid===eid&&!s.ended&&s.from<=date&&(!s.to||s.to>=date));
+const hrAtt = (site,date) => hrOf("att").find(a=>a.site===site&&a.date===date);
+const hrRun = ym => hrOf("run").find(r=>r.ym===ym);
+const hrHM = t => { const [h,m]=String(t||"").split(":").map(Number); return isNaN(h)?null:h*60+(m||0); };
+function hrWorkH(inT,outT){ const a=hrHM(inT), b=hrHM(outT); if(a==null||b==null) return 0; let d=b-a; if(d<0) d+=1440; return r2(d/60); }
+/* سنوات الخدمة، رصيد الإجازة السنوية (3 أسابيع أقل من 5 سنوات، 4 أسابيع بعدها) ومكافأة نهاية الخدمة (3 أسابيع من الأساسي عن كل سنة) — تقديري */
+function hrService(e, upto){
+  const end=upto||e.termDate||todayISO(); if(!e.joinDate) return {years:0,annualDue:0,annualTaken:0,annualBal:0,eosb:0};
+  const years=Math.max(0,(new Date(end+"T12:00:00")-new Date(e.joinDate+"T12:00:00"))/(365.25*864e5));
+  /* الاستحقاق يُحسب من «احتساب الإجازة من» (افتراضياً تاريخ التعيين) + الرصيد الافتتاحي؛ 21 يوماً/سنة حتى 5 سنوات خدمة ثم 28 */
+  const yAt=iso=>Math.max(0,(new Date(iso+"T12:00:00")-new Date(e.joinDate+"T12:00:00"))/(365.25*864e5)), lf=e.leaveFrom&&e.leaveFrom>e.joinDate?e.leaveFrom:e.joinDate;
+  const a0=Math.min(yAt(lf),years), acc=s=>Math.min(s,5)*21+Math.max(0,s-5)*28;
+  const due=(+e.leaveOpen||0)+acc(years)-acc(a0);
+  const taken=hrOf("leave").filter(l=>l.eid===e.id&&l.type==="annual"&&l.to>=lf).reduce((s,l)=>s+hrDays(l.from>lf?l.from:lf,l.to),0);
+  const eosb=years>=1?r2(years*21*(+e.salary||0)/30):0;
+  return {years:r2(years),annualDue:r2(due),annualTaken:taken,annualBal:r2(due-taken),eosb};
+}
+/* حساب راتب موظف عن شهر */
+function hrPay(e, ym){
+  const c=hrCfg(), base=+c.baseDays||30, m1=ym+"-01", dim=hrDim(ym), m2=ym+"-"+String(dim).padStart(2,"0");
+  const from=e.joinDate&&e.joinDate>m1?e.joinDate:m1, to=e.status==="terminated"&&e.termDate&&e.termDate<m2?e.termDate:m2;
+  const empDays=from<=to?hrDays(from,to):0, gross=hrGross(e), basic=+e.salary||0;
+  const earned=r2(empDays>=dim?gross:gross*empDays/dim), daily=gross/base, dailyB=basic/base, hourly=dailyB/(+c.shiftHours||8);
+  let present=0,absent=0,restWork=0,otN=0,otR=0,leaveDays=0,secDays=0;
+  hrOf("att").filter(a=>a.date>=from&&a.date<=to).forEach(a=>{ const r=(a.rows||[]).find(x=>x.eid===e.id); if(!r) return;
+    const rest=hrRest(a.date), ot=+r.ot||0;
+    if(r.st==="P"||r.st==="M"){ present++; if(rest){ restWork++; otR+=ot; } else otN+=ot; }
+    else if(r.st==="A"&&!rest) absent++; else if(r.st==="L") leaveDays++; else if(r.st==="S") secDays++; });
+  const unpaid=hrOf("leave").filter(l=>l.eid===e.id&&l.paid===false).reduce((s,l)=>s+hrOverlap(l.from,l.to,from,to),0);
+  const absentDed=r2(absent*daily), unpaidDed=r2(unpaid*daily);
+  const otPay=r2(otN*hourly*(+c.otRate||1.25)+otR*hourly*(+c.restRate||1.5)), restPay=r2(restWork*dailyB*(+c.restRate||1.5));
+  const A=hrOf("adj").filter(a=>a.eid===e.id&&a.ym===ym);
+  const bonus=r2(A.filter(a=>HR_ADJ[a.type]?.[1]>0).reduce((s,a)=>s+(+a.amount||0),0)), deds=r2(A.filter(a=>HR_ADJ[a.type]?.[1]<0).reduce((s,a)=>s+(+a.amount||0),0));
+  const raw=r2(earned-absentDed-unpaidDed+otPay+restPay+bonus-deds), net=Math.max(0,raw);
+  const extra=r2(otPay+restPay+bonus), totDed=r2(absentDed+unpaidDed+deds);
+  return {eid:e.id,code:e.code,name:e.name,site:e.site,qid:e.qid||"",visa:e.visa||"",bank:e.bank||"",account:e.account||"",basic,gross,empDays,earned,present,absent,restWork,otN:r2(otN),otR:r2(otR),leaveDays,secDays,unpaid,absentDed,unpaidDed,otPay,restPay,bonus,deds,extra,totDed,net,neg:raw<0,
+    workDays:Math.max(0,empDays-absent-unpaid),dcode:totDed>0?(deds>0?"05":"04"):"0",
+    housing:+e.housing||0,food:+e.food||0,transport:+e.transport||0};
+}
+function hrPayroll(ym){ const run=hrRun(ym); if(run) return {rows:run.rows,run};
+  const m1=ym+"-01", m2=ym+"-"+String(hrDim(ym)).padStart(2,"0");
+  const E=hrEmps(true).filter(e=>(!e.joinDate||e.joinDate<=m2)&&(e.status!=="terminated"||!e.termDate||e.termDate>=m1));
+  return {rows:E.map(e=>hrPay(e,ym)),run:null}; }
+async function hrSave(id, data, action, ref){
+  const now=new Date().toISOString(), old=id?hrDocs().find(d=>d.id===id):null, did=id||uid("hr");
+  const rec={...(old||{}),...data,updatedAt:now,updatedBy:actor()}; delete rec.id; if(!old){ rec.createdAt=now; rec.createdBy=actor(); }
+  await Store.save("hr",did,rec);
+  const ix=hrDocs().findIndex(d=>d.id===did); if(ix>=0) S.hr[ix]={...rec,id:did}; else (S.hr=S.hr||[]).push({...rec,id:did});
+  await audit(action, ref||rec.name||rec.kind, ""); return did;
+}
+const hrEmpOpts = (sel, all) => hrEmps(all).map(e=>`<option value="${esc(e.id)}" ${sel===e.id?"selected":""}>${esc(e.name)} — ${esc(e.site||"")}</option>`).join("");
+const hrSiteOpts = sel => hrSites().map(s=>`<option ${sel===s?"selected":""}>${esc(s)}</option>`).join("");
+const hrMonthNow = () => todayISO().slice(0,7);
+const hrSite0 = () => hrSites().find(s=>hrEmps().some(e=>e.site===s))||hrSites()[0]||"";
+
+function viewHR(){
+  const tab=S.hrTab||"dash", cw=can("hr");
+  const T=[["dash","لوحة الموارد البشرية"],["emps","الموظفون"],["att","الحضور"],["leave","الإجازات والإعارات"],["pay","الرواتب و SIF"],["docs","الإقامات والوثائق"],["cfg","إعدادات HR"]];
+  return `<div class="top"><div><h1>الموارد البشرية</h1><p>الموظفون، الحضور اليومي بالمواقع، الإجازات والإعارات، كشف الرواتب الشهري وملف SIF للبنك (نظام حماية الأجور)، وتنبيهات الإقامات.</p></div>
+   <div class="actions">${cw?`<button class="btn primary" id="hr-emp-new">${IC.plus}موظف جديد</button><button class="btn" id="hr-att-new">تسجيل حضور</button>`:""}</div></div>
+  <div class="tabs" role="tablist">${T.filter(x=>x[0]!=="cfg"||isAdmin()).map(([k,x])=>`<button role="tab" data-hrtab="${k}" class="${tab===k?"on":""}">${x}</button>`).join("")}</div>
+  ${tab==="emps"?hrViewEmps():tab==="att"?hrViewAtt():tab==="leave"?hrViewLeave():tab==="pay"?hrViewPay():tab==="docs"?hrViewDocs():tab==="cfg"?hrViewCfg():hrViewDash()}`;
+}
+function hrViewDash(){
+  const E=hrEmps(), d=todayISO(), ym=hrMonthNow(), c=hrCfg();
+  const st={P:0,A:0,L:0,S:0,M:0,O:0,none:0};
+  E.forEach(e=>{ const a=hrAtt(e.site,d), r=a&&(a.rows||[]).find(x=>x.eid===e.id); if(r) st[r.st]=(st[r.st]||0)+1; else if(hrSecOn(e.id,d)) st.S++; else if(hrLeaveOn(e.id,d)) st.L++; else st.none++; });
+  const al=E.filter(e=>{ const q=hrDaysLeft(e.qidExp), p=hrDaysLeft(e.passExp); return (q!=null&&q<=c.alertDays)||(p!=null&&p<=c.alertDays); });
+  const pay=hrPayroll(ym), tot=r2(pay.rows.reduce((s,r)=>s+r.net,0));
+  const bySite={}; E.forEach(e=>{ const k=e.site||"—"; bySite[k]=bySite[k]||{n:0,att:false}; bySite[k].n++; bySite[k].att=bySite[k].att||!!hrAtt(e.site,d); });
+  const noBank=E.filter(e=>!e.account).length;
+  return `<div class="kpis mini" style="margin-bottom:14px">
+   <div class="kpi"><div class="l">الموظفون النشطون</div><div class="v">${E.length}</div><div class="hint">إجمالي الرواتب الثابتة ${fmt(E.reduce((s,e)=>s+hrGross(e),0))} ر.ق/شهر</div></div>
+   <div class="kpi"><div class="l">حضور اليوم ${dmy(d)}${hrRest(d)?" (راحة/عطلة)":""}</div><div class="v"><span style="color:var(--ok)">${st.P+st.M}</span> / ${E.length}</div><div class="hint">غائب ${st.A} · إجازة ${st.L} · إعارة ${st.S} · لم يُسجَّل ${st.none}</div></div>
+   <div class="kpi"><div class="l">كشف رواتب ${esc(ym)}${pay.run?" (معتمد)":" (تقديري حتى الآن)"}</div><div class="v">${fmt(tot)} <small>ر.ق</small></div><div class="hint">${pay.rows.length} موظف</div></div>
+   <div class="kpi"><div class="l">تنبيهات وثائق</div><div class="v" style="${al.length?"color:var(--bad)":""}">${al.length}</div><div class="hint">إقامات/جوازات منتهية أو خلال ${c.alertDays} يوم${noBank?` · <b style="color:var(--bad)">${noBank} بلا حساب بنكي</b>`:""}</div></div></div>
+  <div class="grid g2"><div class="card"><h3 style="margin-top:0">المواقع اليوم</h3><div class="tw"><table class="t"><thead><tr><th>الموقع</th><th class="n">الموظفون</th><th>حضور اليوم</th></tr></thead><tbody>
+   ${Object.entries(bySite).map(([s,v])=>`<tr><td>${esc(s)}</td><td class="n">${v.n}</td><td>${v.att?'<span class="chip paid">مسجَّل</span>':`<span class="chip pending">لم يُسجَّل</span>${can("hr")?` <button class="btn sm" data-hratt="${esc(s)}">تسجيل</button>`:""}`}</td></tr>`).join("")||'<tr><td colspan="3" class="hint">لا يوجد موظفون — أضف موظفين أو استورد من الشيت القديم</td></tr>'}</tbody></table></div></div>
+   <div class="card"><h3 style="margin-top:0">خارج الدوام الآن</h3>${(()=>{ const L=E.map(e=>({e,l:hrLeaveOn(e.id,d),s:hrSecOn(e.id,d)})).filter(x=>x.l||x.s);
+     return L.length?`<div class="tw"><table class="t"><tbody>${L.map(({e,l,s})=>`<tr><td><b>${esc(e.name)}</b><div class="hint">${esc(e.site||"")}</div></td><td>${l?`<span class="chip pending">${esc(HR_LV[l.type]?.[0]||"إجازة")}</span><div class="hint">${dmy(l.from)} ← ${dmy(l.to)} · متبقي ${hrDays(d,l.to)} يوم</div>`:`<span class="chip issued">إعارة</span><div class="hint">${esc(s.org||"")}${s.to?" حتى "+dmy(s.to):""}</div>`}</td></tr>`).join("")}</tbody></table></div>`:'<p class="hint">لا أحد في إجازة أو إعارة اليوم.</p>'; })()}
+   ${al.length?`<h3>تنبيهات الوثائق</h3><div class="tw"><table class="t"><tbody>${al.map(e=>`<tr><td>${esc(e.name)}</td><td>${e.qidExp?`إقامة: <span class="chip ${hrDocState(e.qidExp)[1]}">${hrDocState(e.qidExp)[0]}</span>`:""} ${e.passExp?`جواز: <span class="chip ${hrDocState(e.passExp)[1]}">${hrDocState(e.passExp)[0]}</span>`:""}</td></tr>`).join("")}</tbody></table></div>`:""}</div></div>`;
+}
+function hrViewEmps(){
+  const q=(S.hrQ||"").trim().toLowerCase(), showT=!!S.hrTerm, site=S.hrSite||"";
+  const L=hrEmps(showT).filter(e=>(!site||e.site===site)&&(!q||[e.name,e.code,e.qid,e.title,e.nationality,e.phone].join(" ").toLowerCase().includes(q)));
+  return `<div class="actions" style="margin-bottom:10px"><input class="i" id="hr-q" placeholder="بحث بالاسم أو الكود أو رقم الإقامة" value="${esc(S.hrQ||"")}" style="max-width:300px"><select class="i" id="hr-site" style="width:auto"><option value="">كل المواقع</option>${hrSiteOpts(site)}</select><label class="chk"><input type="checkbox" id="hr-term" ${showT?"checked":""}> عرض المنتهية خدمتهم</label>
+   <span style="flex:1"></span>${can("hr")?`<button class="btn" id="hr-imp">استيراد من الشيت القديم (Excel)</button>`:""}<button class="btn" id="hr-xls">تصدير Excel</button></div>
+  ${L.length?`<div class="tw"><table class="t"><thead><tr><th>الكود</th><th>الموظف</th><th>الموقع</th><th class="n">الأساسي</th><th class="n">الإجمالي</th><th>البنك / الحساب</th><th>الإقامة</th><th class="n">رصيد السنوية</th></tr></thead><tbody>
+   ${L.map(e=>{ const sv=hrService(e), ds=hrDocState(e.qidExp); return `<tr class="click" data-hremp="${esc(e.id)}" style="${e.status==="terminated"?"opacity:.55":""}"><td class="code">${esc(e.code||"")}</td><td><b>${esc(e.name)}</b>${e.status==="terminated"?' <span class="chip draft">منتهي الخدمة</span>':""}<div class="hint">${esc(e.title||"")} · ${esc(e.nationality||"")}</div></td><td>${esc(e.site||"")}</td><td class="n">${fmt0(e.salary)}</td><td class="n">${fmt0(hrGross(e))}</td><td>${e.account?`${esc(e.bank||"")} <span class="code">…${esc(String(e.account).slice(-6))}</span>`:'<span class="chip cancelled-red">لا يوجد حساب</span>'}</td><td>${e.qidExp?`<span class="chip ${ds[1]}">${ds[0]}</span>`:'<span class="hint">—</span>'}</td><td class="n">${fmt(sv.annualBal,1)} يوم</td></tr>`; }).join("")}</tbody></table></div>`
+  :`<div class="empty"><b>لا يوجد موظفون</b>أضف موظفاً، أو استورد ورقة «الموظفون» من شيت جوجل القديم بعد تنزيلها Excel.</div>`}`;
+}
+function hrViewAtt(){
+  const site=S.hrAttSite||hrSite0()||"", ym=S.hrAttYm||hrMonthNow(), dim=hrDim(ym);
+  const E=hrEmps(true).filter(e=>e.site===site), days=[...Array(dim)].map((_,i)=>ym+"-"+String(i+1).padStart(2,"0"));
+  const A={}; hrOf("att").filter(a=>a.site===site&&a.date.startsWith(ym)).forEach(a=>A[a.date]=a);
+  const sym={P:"✓",A:"✗",L:"إج",S:"عر",M:"مأ",O:"ر"};
+  return `<div class="actions" style="margin-bottom:10px"><select class="i" id="hr-as" style="width:auto">${hrSiteOpts(site)}</select><input type="month" class="i" id="hr-am" value="${esc(ym)}" style="width:auto">
+   <span style="flex:1"></span>${can("hr")?`<button class="btn primary" id="hr-att-day">${IC.plus}تسجيل / تعديل يوم</button>`:""}<button class="btn" id="hr-att-xls">تصدير الشهر Excel</button></div>
+  ${E.length?`<div class="tw"><table class="t" style="font-size:12px"><thead><tr><th>الموظف</th>${days.map(d=>`<th style="text-align:center;padding:4px 2px;${hrRest(d)?"background:var(--sunk)":""}" title="${dmy(d)}${hrHol(d)?" — "+esc(hrHol(d).name):""}">${+d.slice(8)}</th>`).join("")}<th class="n">حضور</th><th class="n">غياب</th><th class="n">إضافي</th></tr></thead><tbody>
+   ${E.map(e=>{ let p=0,ab=0,ot=0; const cells=days.map(d=>{ const r=A[d]&&(A[d].rows||[]).find(x=>x.eid===e.id); if(!r) return `<td style="text-align:center;padding:4px 2px;${hrRest(d)?"background:var(--sunk)":""}"><span class="hint">·</span></td>`;
+      if(r.st==="P"||r.st==="M") p++; if(r.st==="A"&&!hrRest(d)) ab++; ot+=+r.ot||0;
+      return `<td style="text-align:center;padding:4px 2px;${hrRest(d)?"background:var(--sunk)":""}${r.st==="A"?";color:var(--bad)":""}" title="${HR_ST[r.st]}${r.in?" "+r.in+"–"+(r.out||""):""}${+r.ot?" +"+r.ot+"س":""}">${sym[r.st]||""}${+r.ot?"<sup>+</sup>":""}</td>`; }).join("");
+     return `<tr><td style="white-space:nowrap"><b>${esc(e.name)}</b></td>${cells}<td class="n">${p}</td><td class="n" style="${ab?"color:var(--bad)":""}">${ab}</td><td class="n">${fmt(ot,1)}</td></tr>`; }).join("")}</tbody></table></div>
+   <p class="hint">اضغط رقم اليوم في رأس الجدول لتسجيل/تعديل حضوره. ✓ حاضر · ✗ غائب · إج إجازة · عر إعارة · مأ مأمورية · ر راحة. الأعمدة المظللة: الجمعة والعطلات الرسمية. + = ساعات إضافية.</p>`
+  :`<div class="empty"><b>لا يوجد موظفون في «${esc(site)}»</b></div>`}`;
+}
+function hrViewLeave(){
+  const d=todayISO(), L=hrOf("leave").sort((a,b)=>b.from.localeCompare(a.from)), Sx=hrOf("sec").sort((a,b)=>b.from.localeCompare(a.from)), cw=can("hr");
+  const nm=id=>esc(hrEmp(id)?.name||"—");
+  return `<div class="actions" style="margin-bottom:10px">${cw?`<button class="btn primary" id="hr-lv-new">${IC.plus}إجازة</button><button class="btn" id="hr-sec-new">${IC.plus}إعارة</button>`:""}</div>
+  <h3>الإجازات</h3>${L.length?`<div class="tw"><table class="t"><thead><tr><th>الموظف</th><th>النوع</th><th>من</th><th>إلى</th><th class="n">الأيام</th><th>الراتب</th><th>الحالة</th><th></th></tr></thead><tbody>
+   ${L.map(l=>`<tr><td>${nm(l.eid)}</td><td>${esc(HR_LV[l.type]?.[0]||l.type)}</td><td class="num">${dmy(l.from)}</td><td class="num">${dmy(l.to)}</td><td class="n">${hrDays(l.from,l.to)}</td><td>${l.paid===false?'<span class="chip cancelled-red">بدون راتب</span>':'<span class="chip paid">مدفوعة</span>'}</td><td>${l.to<d?'<span class="chip draft">منتهية</span>':l.from<=d?'<span class="chip pending">جارية</span>':'<span class="chip issued">قادمة</span>'}</td><td>${cw?`<button class="iconbtn" data-hrlv="${esc(l.id)}" title="تعديل">✎</button><button class="iconbtn" data-hrx="${esc(l.id)}" title="إلغاء">✕</button>`:""}</td></tr>`).join("")}</tbody></table></div>`:'<p class="hint">لا توجد إجازات.</p>'}
+  <h3>الإعارات</h3>${Sx.length?`<div class="tw"><table class="t"><thead><tr><th>الموظف</th><th>الجهة المعار إليها</th><th>من</th><th>إلى</th><th>الحالة</th><th></th></tr></thead><tbody>
+   ${Sx.map(s=>{ const left=s.to?hrDaysLeft(s.to):null; return `<tr><td>${nm(s.eid)}</td><td>${esc(s.org||"")}</td><td class="num">${dmy(s.from)}</td><td class="num">${s.to?dmy(s.to):"—"}</td><td>${s.ended||(s.to&&s.to<d)?'<span class="chip draft">منتهية</span>':left!=null&&left<=14?`<span class="chip pending">تنتهي خلال ${left} يوم</span>`:'<span class="chip issued">نشطة</span>'}</td><td>${cw&&!s.ended?`<button class="btn sm" data-hrsecend="${esc(s.id)}">إنهاء</button>`:""}</td></tr>`; }).join("")}</tbody></table></div>`:'<p class="hint">لا توجد إعارات.</p>'}`;
+}
+function hrViewPay(){
+  const ym=S.hrPayYm||hrMonthNow(), {rows,run}=hrPayroll(ym), cw=can("hr"), c=hrCfg();
+  const sum=k=>r2(rows.reduce((s,r)=>s+(+r[k]||0),0)), noAcc=rows.filter(r=>!r.account);
+  const adj=hrOf("adj").filter(a=>a.ym===ym);
+  return `<div class="actions" style="margin-bottom:10px"><input type="month" class="i" id="hr-pm" value="${esc(ym)}" style="width:auto">
+   ${run?`<span class="chip paid">معتمد بواسطة ${esc(run.createdBy||"")} في ${dmy(String(run.createdAt||"").slice(0,10))}</span>${isAdmin()?`<button class="btn sm" id="hr-unrun">إلغاء الاعتماد</button>`:""}`:`<span class="chip pending">تقديري — يتغير مع الحضور والتسويات</span>${isAdmin()?`<button class="btn primary sm" id="hr-run">اعتماد كشف الشهر</button>`:""}`}
+   <span style="flex:1"></span>${cw&&!run?`<button class="btn" id="hr-adj-new">${IC.plus}مكافأة / سلفة / خصم</button>`:""}<button class="btn" id="hr-pay-xls">Excel</button><button class="btn" id="hr-pay-print">طباعة الكشف</button><button class="btn" id="hr-sif">ملف SIF للبنك</button></div>
+  <div class="kpis mini" style="margin-bottom:12px">
+   <div class="kpi"><div class="l">صافي الرواتب</div><div class="v">${fmt(sum("net"))} <small>ر.ق</small></div><div class="hint">${rows.length} موظف</div></div>
+   <div class="kpi"><div class="l">إضافي + أيام الراحة + مكافآت</div><div class="v">${fmt(sum("extra"))}</div></div>
+   <div class="kpi"><div class="l">خصومات (غياب، بدون راتب، سلف، جزاءات)</div><div class="v" style="color:var(--bad)">${fmt(sum("totDed"))}</div></div>
+   <div class="kpi"><div class="l">جاهزية SIF</div><div class="v" style="${noAcc.length?"color:var(--bad)":"color:var(--ok)"}">${rows.length-noAcc.length} / ${rows.length}</div><div class="hint">${noAcc.length?"بلا حساب بنكي: "+noAcc.map(r=>esc(r.name)).join("، "):"كل الموظفين لهم حساب"}${c.employerEID&&c.payerIBAN?"":' · <b style="color:var(--bad)">أكمل EID و IBAN الشركة من إعدادات HR</b>'}</div></div></div>
+  ${rows.length?`<div class="tw"><table class="t"><thead><tr><th>الموظف</th><th class="n">الإجمالي الثابت</th><th class="n">أيام مستحقة</th><th class="n">حضور</th><th class="n">غياب</th><th class="n">إضافي (س)</th><th class="n">عمل يوم راحة</th><th class="n">إضافات</th><th class="n">خصومات</th><th class="n">الصافي</th></tr></thead><tbody>
+   ${rows.map(r=>`<tr class="click" data-hrslip="${esc(r.eid)}"><td><b>${esc(r.name)}</b><div class="hint">${esc(r.site||"")}</div></td><td class="n">${fmt(r.gross)}</td><td class="n">${r.empDays}</td><td class="n">${r.present}</td><td class="n" style="${r.absent?"color:var(--bad)":""}">${r.absent}${r.unpaid?`<div class="hint">+${r.unpaid} بدون راتب</div>`:""}</td><td class="n">${fmt(r2(r.otN+r.otR),1)}</td><td class="n">${r.restWork}</td><td class="n" style="color:var(--ok)">${r.extra?fmt(r.extra):"—"}</td><td class="n" style="color:var(--bad)">${r.totDed?fmt(r.totDed):"—"}</td><td class="n"><b>${fmt(r.net)}</b>${r.neg?'<div class="hint" style="color:var(--bad)">الخصومات أكبر من المستحق</div>':""}</td></tr>`).join("")}</tbody>
+   <tfoot><tr><th>الإجمالي</th><th class="n">${fmt(sum("gross"))}</th><th colspan="5"></th><th class="n">${fmt(sum("extra"))}</th><th class="n">${fmt(sum("totDed"))}</th><th class="n">${fmt(sum("net"))}</th></tr></tfoot></table></div>`:'<div class="empty"><b>لا يوجد موظفون في هذا الشهر</b></div>'}
+  <p class="hint">المعادلة: الإجمالي الثابت (أساسي + بدلات، نسبةً لأيام الخدمة في الشهر) − غياب × (الإجمالي÷${c.baseDays}) − الإجازة بدون راتب − السلف والجزاءات + الساعات الإضافية (الأساسي÷${c.baseDays}÷${c.shiftHours} × ${c.otRate}، وفي أيام الراحة × ${c.restRate}) + العمل في يوم الراحة/العطلة (أجر يوم أساسي × ${c.restRate}) + المكافآت. اضغط موظفاً لعرض قسيمة راتبه.</p>
+  ${adj.length?`<h3>تسويات ${esc(ym)}</h3><div class="tw"><table class="t"><tbody>${adj.map(a=>`<tr><td>${esc(hrEmp(a.eid)?.name||"")}</td><td>${esc(HR_ADJ[a.type]?.[0]||a.type)}</td><td class="n" style="color:${HR_ADJ[a.type]?.[1]>0?"var(--ok)":"var(--bad)"}">${HR_ADJ[a.type]?.[1]>0?"+":"−"}${fmt(a.amount)}</td><td class="muted">${esc(a.note||"")}</td><td>${cw&&!run?`<button class="iconbtn" data-hrx="${esc(a.id)}" title="إلغاء">✕</button>`:""}</td></tr>`).join("")}</tbody></table></div>`:""}`;
+}
+function hrViewDocs(){
+  const E=hrEmps().map(e=>({e,q:hrDaysLeft(e.qidExp),p:hrDaysLeft(e.passExp),c:hrDaysLeft(e.contractEnd)})).sort((a,b)=>Math.min(a.q??1e9,a.p??1e9,a.c??1e9)-Math.min(b.q??1e9,b.p??1e9,b.c??1e9));
+  const cell=(iso)=>iso?`${dmy(iso)} <span class="chip ${hrDocState(iso)[1]}">${hrDocState(iso)[0]}</span>`:'<span class="hint">—</span>';
+  return E.length?`<div class="tw"><table class="t"><thead><tr><th>الموظف</th><th>رقم الإقامة</th><th>انتهاء الإقامة</th><th>انتهاء الجواز</th><th>انتهاء العقد</th></tr></thead><tbody>
+   ${E.map(({e})=>`<tr class="click" data-hremp="${esc(e.id)}"><td><b>${esc(e.name)}</b><div class="hint">${esc(e.site||"")}</div></td><td class="code">${esc(e.qid||"—")}</td><td>${cell(e.qidExp)}</td><td>${cell(e.passExp)}</td><td>${cell(e.contractEnd)}</td></tr>`).join("")}</tbody></table></div><p class="hint">الترتيب: الأقرب انتهاءً أولاً. حد التنبيه ${hrCfg().alertDays} يوم (من إعدادات HR).</p>`
+  :`<div class="empty"><b>لا يوجد موظفون</b></div>`;
+}
+function hrViewCfg(){
+  const c=hrCfg(), H=hrOf("hol").sort((a,b)=>a.date.localeCompare(b.date));
+  return `<div class="grid g2"><div class="card"><h3 style="margin-top:0">الشركة وملف SIF</h3>
+   <label class="f">رقم المنشأة (Employer EID)<input class="i ltr" id="hc-eid" value="${esc(c.employerEID)}"></label>
+   <label class="f">IBAN حساب الرواتب للشركة<input class="i ltr" id="hc-iban" value="${esc(c.payerIBAN)}"></label>
+   <label class="f">بنك الشركة (الاسم المختصر)<select class="i" id="hc-bank">${HR_BANKS.map(b=>`<option ${c.payerBank===b?"selected":""}>${b}</option>`).join("")}</select></label>
+   <h3>قواعد الرواتب</h3>
+   <div class="grid g2"><label class="f">أيام الشهر للحساب<input class="i ltr" id="hc-base" value="${esc(c.baseDays)}"></label><label class="f">ساعات الدوام اليومي<input class="i ltr" id="hc-sh" value="${esc(c.shiftHours)}"></label>
+   <label class="f">معامل الإضافي العادي<input class="i ltr" id="hc-ot" value="${esc(c.otRate)}"></label><label class="f">معامل الراحة/العطلات<input class="i ltr" id="hc-rr" value="${esc(c.restRate)}"></label>
+   <label class="f">تنبيه الوثائق قبل (يوم)<input class="i ltr" id="hc-al" value="${esc(c.alertDays)}"></label></div>
+   <p class="hint">الافتراضي حسب قانون العمل القطري: الإضافي بأجر الساعة الأساسي + 25%، والعمل يوم الراحة/العطلة + 50% على الأقل. راجعها مع محاسبك وعدّلها إن كانت عقودكم أعلى.</p></div>
+   <div class="card"><h3 style="margin-top:0">المواقع ومواعيد الدوام</h3>
+   <label class="f">المواقع (سطر لكل موقع)<textarea class="i" id="hc-sites" rows="4" dir="auto">${esc((c.sites||[]).join("\n"))}</textarea></label>
+   <div class="tw"><table class="t"><thead><tr><th>الموقع</th><th>الدخول</th><th>الخروج</th></tr></thead><tbody>${hrSites().map(s=>`<tr data-shs="${esc(s)}"><td>${esc(s)}</td><td><input type="time" class="i" data-shin value="${esc(c.shifts?.[s]?.in||"08:00")}"></td><td><input type="time" class="i" data-shout value="${esc(c.shifts?.[s]?.out||"17:00")}"></td></tr>`).join("")}</tbody></table></div>
+   <h3>العطلات الرسمية والأيام الخاصة</h3>
+   <div class="tw"><table class="t"><tbody>${H.map(h=>`<tr><td class="num">${dmy(h.date)}</td><td>${esc(h.name)}</td><td>${h.workday?'<span class="chip issued">يوم عمل</span>':'<span class="chip pending">عطلة</span>'}</td><td><button class="iconbtn" data-hrx="${esc(h.id)}">✕</button></td></tr>`).join("")||'<tr><td class="hint">الجمعة يوم راحة افتراضياً. أضف الأعياد واليوم الوطني.</td></tr>'}</tbody></table></div>
+   <div class="actions" style="margin-top:6px"><input type="date" class="i" id="hh-d" style="width:auto"><input class="i" id="hh-n" placeholder="مثال: عيد الفطر" dir="auto" style="max-width:170px"><label class="chk"><input type="checkbox" id="hh-w"> يوم عمل (لا عطلة)</label><button class="btn sm" id="hh-add">إضافة</button></div></div></div>
+   <div class="foot" style="justify-content:flex-start"><button class="btn primary" id="hc-save">حفظ إعدادات HR</button></div>`;
+}
+
+function bindHR(){
+  $$("[data-hrtab]").forEach(b=>b.onclick=()=>{ S.hrTab=b.dataset.hrtab; render(); });
+  const on=(s,f)=>{ const el=$(s); if(el) el.onclick=f; };
+  on("#hr-emp-new",()=>hrEmpForm(null)); on("#hr-att-new",()=>hrAttForm(S.hrAttSite||hrSite0(),todayISO()));
+  $$("[data-hratt]").forEach(b=>b.onclick=()=>hrAttForm(b.dataset.hratt,todayISO()));
+  $$("[data-hremp]").forEach(tr=>tr.onclick=()=>go("hremp-"+tr.dataset.hremp));
+  liveInput("#hr-q",v=>S.hrQ=v);
+  const st=$("#hr-site"); if(st) st.onchange=()=>{ S.hrSite=st.value; render(); };
+  const tm=$("#hr-term"); if(tm) tm.onchange=()=>{ S.hrTerm=tm.checked; render(); };
+  on("#hr-xls",hrExportEmps); on("#hr-imp",hrImport);
+  const as=$("#hr-as"); if(as) as.onchange=()=>{ S.hrAttSite=as.value; render(); };
+  const am=$("#hr-am"); if(am) am.onchange=()=>{ if(am.value){ S.hrAttYm=am.value; render(); } };
+  on("#hr-att-day",()=>hrAttForm(S.hrAttSite||hrSite0(),todayISO()));
+  $$("thead th[title]").forEach(th=>{ if(S.hrTab==="att"&&can("hr")&&/^\d+$/.test(th.textContent.trim())){ th.style.cursor="pointer"; th.onclick=()=>hrAttForm(S.hrAttSite||hrSite0(),(S.hrAttYm||hrMonthNow())+"-"+th.textContent.trim().padStart(2,"0")); } });
+  on("#hr-att-xls",hrExportAtt);
+  on("#hr-lv-new",()=>hrLeaveForm(null)); on("#hr-sec-new",hrSecForm);
+  $$("[data-hrlv]").forEach(b=>b.onclick=()=>hrLeaveForm(hrDocs().find(d=>d.id===b.dataset.hrlv)));
+  $$("[data-hrsecend]").forEach(b=>b.onclick=()=>confirmBox("إنهاء الإعارة اليوم؟","إنهاء",async()=>{ const s=hrDocs().find(d=>d.id===b.dataset.hrsecend); await hrSave(s.id,{ended:true,to:s.to&&s.to<todayISO()?s.to:todayISO()},"إنهاء إعارة",hrEmp(s.eid)?.name); toast("تم"); }));
+  $$("[data-hrx]").forEach(b=>b.onclick=()=>{ const d=hrDocs().find(x=>x.id===b.dataset.hrx); if(!d) return;
+    confirmBox("إلغاء هذا القيد؟ يبقى في سجل التدقيق.","إلغاء",async reason=>{ await hrSave(d.id,{cancelled:true,cancelReason:reason,cancelledAt:new Date().toISOString(),cancelledBy:actor()},"إلغاء قيد HR ("+d.kind+")",hrEmp(d.eid)?.name||d.name); toast("تم الإلغاء"); },true,true); });
+  const pm=$("#hr-pm"); if(pm) pm.onchange=()=>{ if(pm.value){ S.hrPayYm=pm.value; render(); } };
+  on("#hr-adj-new",()=>hrAdjForm(S.hrPayYm||hrMonthNow()));
+  on("#hr-run",()=>{ const ym=S.hrPayYm||hrMonthNow(), {rows}=hrPayroll(ym);
+    confirmBox(`اعتماد كشف رواتب ${ym}: ${rows.length} موظف بصافي ${fmt(rows.reduce((s,r)=>s+r.net,0))} ر.ق؟\nبعد الاعتماد يُحفظ الكشف كما هو ولا يتغير بتعديل الحضور.`,"اعتماد",async()=>{ await hrSave(null,{kind:"run",ym,rows,total:r2(rows.reduce((s,r)=>s+r.net,0))},"اعتماد كشف رواتب",ym); toast("تم اعتماد الكشف"); }); });
+  on("#hr-unrun",()=>{ const r=hrRun(S.hrPayYm||hrMonthNow()); if(r) confirmBox("إلغاء اعتماد كشف "+r.ym+"؟","إلغاء الاعتماد",async reason=>{ await hrSave(r.id,{cancelled:true,cancelReason:reason},"إلغاء اعتماد كشف رواتب",r.ym); toast("تم"); },true,true); });
+  $$("[data-hrslip]").forEach(tr=>tr.onclick=()=>hrSlip(tr.dataset.hrslip,S.hrPayYm||hrMonthNow()));
+  on("#hr-pay-xls",()=>hrExportPay(S.hrPayYm||hrMonthNow())); on("#hr-pay-print",()=>hrPrintPay(S.hrPayYm||hrMonthNow())); on("#hr-sif",()=>hrSIF(S.hrPayYm||hrMonthNow()));
+  on("#hh-add",async()=>{ const d=$("#hh-d").value, n=$("#hh-n").value.trim(); if(!d||!n){ toast("اكتب التاريخ والاسم"); return; } await hrSave(null,{kind:"hol",date:d,name:n,workday:$("#hh-w").checked},"إضافة عطلة",n); toast("تمت الإضافة"); });
+  on("#hc-save",async()=>{ const num=(s,d)=>{ const v=Number($(s).value); return v>0?v:d; };
+    const sites=$("#hc-sites").value.split("\n").map(s=>s.trim()).filter(Boolean), shifts={};
+    $$("[data-shs]").forEach(tr=>shifts[tr.dataset.shs]={in:$("[data-shin]",tr).value,out:$("[data-shout]",tr).value});
+    await hrSave("hr-cfg",{kind:"cfg",employerEID:$("#hc-eid").value.trim(),payerIBAN:$("#hc-iban").value.replace(/\s/g,"").toUpperCase(),payerBank:$("#hc-bank").value,baseDays:num("#hc-base",30),shiftHours:num("#hc-sh",8),otRate:num("#hc-ot",1.25),restRate:num("#hc-rr",1.5),alertDays:num("#hc-al",30),sites,shifts},"تعديل إعدادات HR","hr-cfg"); toast("تم الحفظ"); });
+}
+
+function hrEmpForm(e0){
+  const e=e0?clone(e0):{nationality:"",title:HR_TITLES[0],site:hrSites()[0]||"",joinDate:todayISO(),bank:"CBQ"};
+  const fld=(id,lab,val,attr="")=>`<label class="f">${lab}<input class="i ${attr.includes("ltr")?"ltr":""}" id="he-${id}" value="${esc(val??"")}" ${attr.replace("ltr","")}></label>`;
+  modal(`<h3>${e0?"تعديل "+esc(e0.name):"موظف جديد"}</h3>
+   <div class="grid g2">${fld("name","الاسم الكامل *",e.name,'dir="auto"')}${fld("code","الكود",e.code||"",'ltr placeholder="يُولَّد تلقائياً"')}
+    ${fld("nat","الجنسية",e.nationality,'dir="auto" list="he-nats"')}<label class="f">المسمى الوظيفي<input class="i" id="he-title" list="he-titles" value="${esc(e.title||"")}" dir="auto"></label>
+    <label class="f">الموقع / القسم<select class="i" id="he-site">${hrSiteOpts(e.site)}</select></label>${fld("join","تاريخ التعيين",e.joinDate,'type="date"')}
+    ${fld("phone","الجوال",e.phone,"ltr")}${fld("email","البريد",e.email,"ltr")}</div>
+   <h4 style="margin:12px 0 4px">الراتب (ر.ق شهرياً)</h4>
+   <div class="grid g2">${fld("sal","الأساسي *",e.salary,'ltr inputmode="decimal"')}${fld("hous","بدل سكن",e.housing,'ltr inputmode="decimal"')}${fld("food","بدل طعام",e.food,'ltr inputmode="decimal"')}${fld("trans","بدل مواصلات",e.transport,'ltr inputmode="decimal"')}${fld("oth","بدلات أخرى",e.otherAllow,'ltr inputmode="decimal"')}</div>
+   <h4 style="margin:12px 0 4px">البنك (لملف SIF)</h4>
+   <div class="grid g2"><label class="f">البنك<select class="i" id="he-bank">${HR_BANKS.map(b=>`<option ${e.bank===b?"selected":""}>${b}</option>`).join("")}</select></label>${fld("acc","IBAN / رقم الحساب أو البطاقة",e.account,"ltr")}</div>
+   <h4 style="margin:12px 0 4px">الوثائق</h4>
+   <div class="grid g2">${fld("qid","رقم الإقامة (QID)",e.qid,"ltr")}${fld("qexp","انتهاء الإقامة",e.qidExp,'type="date"')}${fld("visa","رقم التأشيرة (Visa ID)",e.visa,"ltr")}${fld("pass","رقم الجواز",e.passNo,"ltr")}${fld("pexp","انتهاء الجواز",e.passExp,'type="date"')}${fld("cend","انتهاء العقد",e.contractEnd,'type="date"')}</div>
+   <h4 style="margin:12px 0 4px">الإجازة السنوية</h4>
+   <div class="grid g2">${fld("lfrom","احتساب الإجازة من تاريخ",e.leaveFrom||"",'type="date"')}${fld("lopen","رصيد افتتاحي في ذلك التاريخ (يوم)",e.leaveOpen??"",'ltr inputmode="decimal"')}</div>
+   <p class="hint">للموظفين القدامى: اكتب رصيد إجازته الفعلي اليوم وتاريخ اليوم، وسيتراكم الاستحقاق من بعده (21 يوماً في السنة، 28 بعد 5 سنوات خدمة). اتركه فارغاً ليُحسب من تاريخ التعيين.</p>
+   <datalist id="he-titles">${HR_TITLES.map(t=>`<option>${t}</option>`).join("")}</datalist><datalist id="he-nats">${["مصري","هندي","بنغلاديشي","نيبالي","باكستاني","فلبيني","سريلانكي","سوداني","قطري","أردني","سوري"].map(t=>`<option>${t}</option>`).join("")}</datalist>
+   <p class="hint" id="he-res"></p><div class="foot"><button class="btn" data-close>إلغاء</button><button class="btn primary" id="he-ok">حفظ</button></div>`,(bg,close)=>{
+    $("#he-ok",bg).onclick=async()=>{ const v=id=>$("#he-"+id,bg).value.trim(), n=id=>r2(Number(v(id).replace(/,/g,""))||0), res=$("#he-res",bg);
+      const name=v("name"); if(!name){ res.textContent="اكتب الاسم"; return; } if(!(n("sal")>0)){ res.textContent="اكتب الراتب الأساسي"; return; }
+      const qid=v("qid"); if(qid&&hrEmps(true).some(x=>x.qid===qid&&x.id!==e.id)){ res.textContent="رقم الإقامة مسجل لموظف آخر"; return; }
+      let code=v("code"); if(!code){ const mx=hrEmps(true).reduce((m,x)=>Math.max(m,+(String(x.code||"").match(/(\d+)$/)||[0,0])[1]),0); code="EMP-"+String(mx+1).padStart(4,"0"); }
+      const data={kind:"emp",status:e.status||"active",code,name,nationality:v("nat"),title:v("title"),site:$("#he-site",bg).value,joinDate:v("join"),phone:v("phone"),email:v("email"),salary:n("sal"),housing:n("hous"),food:n("food"),transport:n("trans"),otherAllow:n("oth"),bank:$("#he-bank",bg).value,account:v("acc").replace(/\s/g,"").toUpperCase(),qid,qidExp:v("qexp"),visa:v("visa"),passNo:v("pass"),passExp:v("pexp"),contractEnd:v("cend"),leaveFrom:v("lfrom"),leaveOpen:n("lopen")};
+      const b=$("#he-ok",bg); b.disabled=true;
+      try{ const id=await hrSave(e0&&e0.id,data,e0?"تعديل موظف":"إضافة موظف",name); close(); toast("تم الحفظ"); go("hremp-"+id); }catch(err){ b.disabled=false; res.textContent="تعذر الحفظ: "+(err.message||err.code||err); } };
+  });
+}
+function hrAttForm(site, date){
+  if(!site){ toast("أضف موقعاً وموظفين أولاً"); return; }
+  modal(`<h3>تسجيل الحضور</h3><div class="grid g2"><label class="f">الموقع<select class="i" id="ha-site">${hrSiteOpts(site)}</select></label><label class="f">التاريخ<input type="date" class="i" id="ha-date" value="${esc(date)}"></label></div>
+   <div id="ha-body"></div><p class="hint" id="ha-res"></p>
+   <div class="foot"><button class="btn" data-close>إلغاء</button><button class="btn primary" id="ha-ok">حفظ الحضور</button></div>`,(bg,close)=>{
+    let E=[];
+    const draw=()=>{ const s=$("#ha-site",bg).value, d=$("#ha-date",bg).value, c=hrCfg(), sh=c.shifts?.[s]||{in:"08:00",out:"17:00"}, ex=hrAtt(s,d), rest=hrRest(d), hol=hrHol(d);
+      E=hrEmps(true).filter(e=>e.site===s&&(!e.joinDate||e.joinDate<=d)&&(e.status!=="terminated"||!e.termDate||e.termDate>=d)||(ex&&(ex.rows||[]).some(r=>r.eid===e.id)));
+      const def=e=>{ const r=ex&&(ex.rows||[]).find(x=>x.eid===e.id); if(r) return r; if(hrSecOn(e.id,d)) return {st:"S"}; if(hrLeaveOn(e.id,d)) return {st:"L"}; return rest?{st:"O"}:{st:"P",in:sh.in,out:sh.out}; };
+      $("#ha-body",bg).innerHTML=`${hol||rest?`<p class="chip ${hol&&hol.workday?"issued":"pending"}" style="display:inline-block">${hol?esc(hol.name)+(hol.workday?" — يوم عمل":" — عطلة رسمية"):"يوم راحة (الجمعة)"}: من يعمل اليوم يُحسب له أجر يوم الراحة</p>`:""}${ex?`<p class="hint">يوجد تسجيل سابق لهذا اليوم (بواسطة ${esc(ex.updatedBy||ex.createdBy||"")}) — التعديل يحدّثه.</p>`:""}
+       ${E.length?`<div class="actions" style="margin:6px 0"><button class="btn sm" data-allst="P">الكل حاضر</button><button class="btn sm" data-allst="O">الكل راحة</button><span class="hint">الإضافي يُحسب تلقائياً من الدخول/الخروج بعد ${c.shiftHours} ساعات ويمكن تعديله.</span></div>
+       <div class="tw"><table class="t"><thead><tr><th>الموظف</th><th>الحالة</th><th>دخول</th><th>خروج</th><th>إضافي (س)</th><th>ملاحظة</th></tr></thead><tbody>${E.map(e=>{ const r=def(e); return `<tr data-ae="${esc(e.id)}"><td>${esc(e.name)}<div class="hint">${esc(e.title||"")}</div></td><td><select class="i" data-st style="width:auto">${Object.entries(HR_ST).map(([k,x])=>`<option value="${k}" ${r.st===k?"selected":""}>${x}</option>`).join("")}</select></td><td><input type="time" class="i" data-in value="${esc(r.in||"")}"></td><td><input type="time" class="i" data-out value="${esc(r.out||"")}"></td><td><input class="i ltr" data-ot inputmode="decimal" value="${esc(r.ot??"")}" style="max-width:70px"></td><td><input class="i" data-nt value="${esc(r.note||"")}" dir="auto"></td></tr>`; }).join("")}</tbody></table></div>`:'<div class="empty"><b>لا يوجد موظفون في هذا الموقع</b></div>'}`;
+      const auto=tr=>{ const st=$("[data-st]",tr).value; const timed=st==="P"||st==="M"; ["[data-in]","[data-out]","[data-ot]"].forEach(q=>$(q,tr).disabled=!timed);
+        if(timed){ const h=hrWorkH($("[data-in]",tr).value,$("[data-out]",tr).value); const otv=Math.max(0,r2(h-(+c.shiftHours||8)-1)); if(!$("[data-ot]",tr).dataset.manual) $("[data-ot]",tr).value=otv>0?otv:""; } };
+      $$("[data-ae]",bg).forEach(tr=>{ auto(tr); $("[data-st]",tr).onchange=()=>{ const st=$("[data-st]",tr).value; if((st==="P"||st==="M")&&!$("[data-in]",tr).value){ $("[data-in]",tr).value=sh.in; $("[data-out]",tr).value=sh.out; } auto(tr); }; ["[data-in]","[data-out]"].forEach(q=>$(q,tr).oninput=()=>auto(tr)); $("[data-ot]",tr).oninput=()=>$("[data-ot]",tr).dataset.manual="1"; });
+      $$("[data-allst]",bg).forEach(b=>b.onclick=()=>$$("[data-ae]",bg).forEach(tr=>{ const cur=$("[data-st]",tr).value; if(cur==="L"||cur==="S") return; $("[data-st]",tr).value=b.dataset.allst; $("[data-st]",tr).onchange(); }));
+    };
+    $("#ha-site",bg).onchange=draw; $("#ha-date",bg).onchange=draw; draw();
+    $("#ha-ok",bg).onclick=async()=>{ const s=$("#ha-site",bg).value, d=$("#ha-date",bg).value, res=$("#ha-res",bg); if(!d){ res.textContent="اختر التاريخ"; return; }
+      const rows=$$("[data-ae]",bg).map(tr=>{ const st=$("[data-st]",tr).value, timed=st==="P"||st==="M"; const e=hrEmp(tr.dataset.ae); return {eid:tr.dataset.ae,name:e?.name||"",st,in:timed?$("[data-in]",tr).value:"",out:timed?$("[data-out]",tr).value:"",ot:timed?r2(Number($("[data-ot]",tr).value)||0):0,note:$("[data-nt]",tr).value.trim()}; });
+      if(!rows.length){ res.textContent="لا يوجد موظفون"; return; }
+      const ex=hrAtt(s,d), b=$("#ha-ok",bg); b.disabled=true;
+      if(hrRun(d.slice(0,7))) toast("تنبيه: كشف رواتب "+d.slice(0,7)+" معتمد — التعديل لن يغيّره إلا بإلغاء الاعتماد");
+      try{ await hrSave(ex&&ex.id,{kind:"att",site:s,date:d,rows},(ex?"تعديل":"تسجيل")+" حضور "+s,d); close(); toast("تم حفظ الحضور"); }catch(err){ b.disabled=false; res.textContent="تعذر الحفظ: "+(err.message||err.code||err); } };
+  });
+}
+function hrLeaveForm(l){
+  const e=l||{type:"annual",from:todayISO(),to:todayISO(),paid:true};
+  modal(`<h3>${l&&l.id?"تعديل إجازة":"تسجيل إجازة"}</h3><div class="grid g2"><label class="f">الموظف<select class="i" id="hl-e">${hrEmpOpts(e.eid)}</select></label><label class="f">النوع<select class="i" id="hl-t">${Object.entries(HR_LV).map(([k,[x]])=>`<option value="${k}" ${e.type===k?"selected":""}>${x}</option>`).join("")}</select></label>
+   <label class="f">من<input type="date" class="i" id="hl-f" value="${esc(e.from)}"></label><label class="f">إلى<input type="date" class="i" id="hl-to" value="${esc(e.to)}"></label></div>
+   <label class="chk"><input type="checkbox" id="hl-p" ${e.paid!==false?"checked":""}> مدفوعة الراتب</label><label class="f">ملاحظة<input class="i" id="hl-n" value="${esc(e.note||"")}" dir="auto"></label>
+   <p class="hint" id="hl-res"></p><div class="foot"><button class="btn" data-close>إلغاء</button><button class="btn primary" id="hl-ok">حفظ</button></div>`,(bg,close)=>{
+    const info=()=>{ const em=hrEmp($("#hl-e",bg).value); if(!em) return; const sv=hrService(em), f=$("#hl-f",bg).value, t=$("#hl-to",bg).value; $("#hl-res",bg).textContent=(f&&t&&t>=f?hrDays(f,t)+" يوم · ":"")+"رصيد السنوية المتبقي "+fmt(sv.annualBal,1)+" يوم (مستحق "+fmt(sv.annualDue,1)+" − مأخوذ "+sv.annualTaken+")"; };
+    $("#hl-t",bg).onchange=()=>{ $("#hl-p",bg).checked=HR_LV[$("#hl-t",bg).value][1]; }; ["#hl-e","#hl-f","#hl-to"].forEach(q=>$(q,bg).addEventListener("change",info)); info();
+    $("#hl-ok",bg).onclick=async()=>{ const eid=$("#hl-e",bg).value, f=$("#hl-f",bg).value, t=$("#hl-to",bg).value, res=$("#hl-res",bg);
+      if(!eid||!f||!t||t<f){ res.textContent="تحقق من الموظف والتواريخ"; return; }
+      if(hrOf("leave").some(x=>x.eid===eid&&x.id!==(l&&l.id)&&hrOverlap(x.from,x.to,f,t)>0)){ res.textContent="يوجد إجازة أخرى متداخلة لنفس الموظف"; return; }
+      await hrSave(l&&l.id,{kind:"leave",eid,type:$("#hl-t",bg).value,from:f,to:t,paid:$("#hl-p",bg).checked,note:$("#hl-n",bg).value.trim()},(l&&l.id?"تعديل":"تسجيل")+" إجازة",hrEmp(eid)?.name); close(); toast("تم الحفظ"); };
+  });
+}
+function hrSecForm(){
+  modal(`<h3>تسجيل إعارة</h3><div class="grid g2"><label class="f">الموظف<select class="i" id="hs-e">${hrEmpOpts()}</select></label><label class="f">الجهة المعار إليها<input class="i" id="hs-o" dir="auto"></label>
+   <label class="f">من<input type="date" class="i" id="hs-f" value="${todayISO()}"></label><label class="f">إلى (اختياري)<input type="date" class="i" id="hs-t"></label></div><label class="f">ملاحظة<input class="i" id="hs-n" dir="auto"></label>
+   <p class="hint">أيام الإعارة تُحسب مدفوعة في الراتب (عدّل بخصم إن كانت الجهة تدفع الراتب).</p><div class="foot"><button class="btn" data-close>إلغاء</button><button class="btn primary" id="hs-ok">حفظ</button></div>`,(bg,close)=>{
+    $("#hs-ok",bg).onclick=async()=>{ const eid=$("#hs-e",bg).value, org=$("#hs-o",bg).value.trim(), f=$("#hs-f",bg).value, t=$("#hs-t",bg).value;
+      if(!eid||!org||!f||(t&&t<f)){ toast("تحقق من البيانات"); return; }
+      await hrSave(null,{kind:"sec",eid,org,from:f,to:t,note:$("#hs-n",bg).value.trim()},"تسجيل إعارة",hrEmp(eid)?.name); close(); toast("تم الحفظ"); };
+  });
+}
+function hrAdjForm(ym, eid){
+  modal(`<h3>تسوية راتب — ${esc(ym)}</h3><div class="grid g2"><label class="f">الموظف<select class="i" id="hj-e">${hrEmpOpts(eid)}</select></label><label class="f">النوع<select class="i" id="hj-t">${Object.entries(HR_ADJ).map(([k,[x]])=>`<option value="${k}">${x}</option>`).join("")}</select></label>
+   <label class="f">المبلغ (ر.ق)<input class="i ltr" id="hj-a" inputmode="decimal"></label><label class="f">البيان<input class="i" id="hj-n" dir="auto"></label></div>
+   <div class="foot"><button class="btn" data-close>إلغاء</button><button class="btn primary" id="hj-ok">حفظ</button></div>`,(bg,close)=>{
+    $("#hj-ok",bg).onclick=async()=>{ const a=r2(Number($("#hj-a",bg).value.replace(/,/g,""))||0), eid=$("#hj-e",bg).value; if(!eid||!(a>0)){ toast("اكتب المبلغ"); return; }
+      await hrSave(null,{kind:"adj",eid,ym,type:$("#hj-t",bg).value,amount:a,note:$("#hj-n",bg).value.trim()},"تسوية راتب "+HR_ADJ[$("#hj-t",bg).value][0],hrEmp(eid)?.name); close(); toast("تم الحفظ"); };
+  });
+}
+function hrTermForm(e){
+  modal(`<h3>إنهاء خدمة ${esc(e.name)}</h3><div class="grid g2"><label class="f">آخر يوم عمل<input type="date" class="i" id="ht-d" value="${todayISO()}"></label><label class="f">السبب<select class="i" id="ht-r">${["استقالة","انتهاء عقد","نقل كفالة","فصل","وفاة","أخرى"].map(x=>`<option>${x}</option>`).join("")}</select></label></div>
+   <label class="f">ملاحظات<input class="i" id="ht-n" dir="auto"></label><p class="hint" id="ht-i"></p>
+   <div class="foot"><button class="btn" data-close>إلغاء</button><button class="btn danger" id="ht-ok">إنهاء الخدمة</button></div>`,(bg,close)=>{
+    const info=()=>{ const sv=hrService(e,$("#ht-d",bg).value||todayISO()); $("#ht-i",bg).innerHTML=`مدة الخدمة ${fmt(sv.years,2)} سنة · مكافأة نهاية الخدمة التقديرية <b>${fmt(sv.eosb)}</b> ر.ق (3 أسابيع من الأساسي عن كل سنة) · رصيد إجازة سنوية ${fmt(sv.annualBal,1)} يوم ≈ ${fmt(sv.annualBal*(+e.salary||0)/30)} ر.ق. تبقى بياناته وسجلاته محفوظة.`; };
+    $("#ht-d",bg).onchange=info; info();
+    $("#ht-ok",bg).onclick=async()=>{ const d=$("#ht-d",bg).value; if(!d){ toast("اختر التاريخ"); return; } const sv=hrService(e,d);
+      await hrSave(e.id,{status:"terminated",termDate:d,termReason:$("#ht-r",bg).value,termNote:$("#ht-n",bg).value.trim(),eosbEst:sv.eosb},"إنهاء خدمة",e.name); close(); toast("تم إنهاء الخدمة"); };
+  });
+}
+function viewHREmp(id){
+  const e=hrEmp(id); if(!e) return `<div class="empty"><b>الموظف غير موجود</b><a href="#hr">رجوع</a></div>`;
+  const sv=hrService(e), ym=S.hrPayYm||hrMonthNow(), p=hrPay(e,ym), cw=can("hr");
+  const att=hrOf("att").filter(a=>a.date.startsWith(ym)&&(a.rows||[]).some(r=>r.eid===id)).sort((a,b)=>a.date.localeCompare(b.date));
+  const lv=hrOf("leave").filter(l=>l.eid===id).sort((a,b)=>b.from.localeCompare(a.from)), adj=hrOf("adj").filter(a=>a.eid===id).sort((a,b)=>b.ym.localeCompare(a.ym));
+  const runs=hrOf("run").map(r=>({ym:r.ym,row:(r.rows||[]).find(x=>x.eid===id)})).filter(x=>x.row).sort((a,b)=>b.ym.localeCompare(a.ym));
+  const row=(l,v)=>`<tr><td class="muted">${l}</td><td>${v||"—"}</td></tr>`;
+  return `<div class="top"><div><a href="#hr" class="hint">← الموارد البشرية</a><h1>${esc(e.name)} ${e.status==="terminated"?'<span class="chip draft">منتهي الخدمة</span>':""}</h1><p><span class="code">${esc(e.code||"")}</span> · ${esc(e.title||"")} · ${esc(e.site||"")} · ${esc(e.nationality||"")}</p></div>
+   <div class="actions">${cw?`<button class="btn" id="he-edit">تعديل</button><button class="btn" id="he-adj">مكافأة / سلفة / خصم</button><button class="btn" id="he-lv">إجازة</button>${e.status==="terminated"?`<button class="btn" id="he-rein">إعادة تفعيل</button>`:`<button class="btn danger" id="he-term">إنهاء الخدمة</button>`}`:""}<button class="btn" id="he-slip">قسيمة راتب ${esc(ym)}</button></div></div>
+  <div class="kpis mini" style="margin-bottom:14px">
+   <div class="kpi"><div class="l">الراتب الشهري الثابت</div><div class="v">${fmt(hrGross(e))}</div><div class="hint">أساسي ${fmt(e.salary)}${+e.housing?" + سكن "+fmt(e.housing):""}${+e.food?" + طعام "+fmt(e.food):""}${+e.transport?" + مواصلات "+fmt(e.transport):""}${+e.otherAllow?" + أخرى "+fmt(e.otherAllow):""}</div></div>
+   <div class="kpi"><div class="l">صافي ${esc(ym)}</div><div class="v">${fmt(p.net)}</div><div class="hint">حضور ${p.present} · غياب ${p.absent} · إضافي ${fmt(p.otN+p.otR,1)}س</div></div>
+   <div class="kpi"><div class="l">الخدمة / رصيد السنوية</div><div class="v">${fmt(sv.years,1)} سنة</div><div class="hint">رصيد الإجازة السنوية ${fmt(sv.annualBal,1)} يوم</div></div>
+   <div class="kpi"><div class="l">مكافأة نهاية الخدمة (تقديري)</div><div class="v">${fmt(sv.eosb)}</div><div class="hint">${e.status==="terminated"?"انتهت "+dmy(e.termDate)+" — "+esc(e.termReason||""):"حتى اليوم"}</div></div></div>
+  <div class="grid g2"><div class="card"><h3 style="margin-top:0">البيانات</h3><table class="t"><tbody>${row("تاريخ التعيين",dmy(e.joinDate))}${row("الجوال",esc(e.phone))}${row("البريد",esc(e.email))}${row("البنك",esc(e.bank)+(e.account?` <span class="code">${esc(e.account)}</span>`:' <span class="chip cancelled-red">لا يوجد حساب</span>'))}${row("رقم الإقامة",`<span class="code">${esc(e.qid||"")}</span>`+(e.qidExp?` · ${dmy(e.qidExp)} <span class="chip ${hrDocState(e.qidExp)[1]}">${hrDocState(e.qidExp)[0]}</span>`:""))}${row("التأشيرة",esc(e.visa))}${row("الجواز",esc(e.passNo||"")+(e.passExp?` · ${dmy(e.passExp)} <span class="chip ${hrDocState(e.passExp)[1]}">${hrDocState(e.passExp)[0]}</span>`:""))}${row("انتهاء العقد",e.contractEnd?dmy(e.contractEnd):"")}</tbody></table></div>
+   <div class="card"><h3 style="margin-top:0">حضور ${esc(ym)}</h3>${att.length?`<div class="tw" style="max-height:300px;overflow:auto"><table class="t"><tbody>${att.map(a=>{ const r=a.rows.find(x=>x.eid===id); return `<tr><td class="num">${dmy(a.date)}${hrRest(a.date)?' <span class="hint">راحة</span>':""}</td><td><span class="chip ${HR_STC[r.st]}">${HR_ST[r.st]}</span></td><td class="num">${esc(r.in||"")}${r.out?"–"+esc(r.out):""}</td><td class="n">${+r.ot?"+"+r.ot+"س":""}</td></tr>`; }).join("")}</tbody></table></div>`:'<p class="hint">لا يوجد حضور مسجل لهذا الشهر.</p>'}</div></div>
+  <div class="grid g2"><div class="card"><h3 style="margin-top:0">الإجازات</h3>${lv.length?`<table class="t"><tbody>${lv.map(l=>`<tr><td>${esc(HR_LV[l.type]?.[0]||"")}</td><td class="num">${dmy(l.from)} ← ${dmy(l.to)}</td><td class="n">${hrDays(l.from,l.to)} يوم</td></tr>`).join("")}</tbody></table>`:'<p class="hint">لا يوجد.</p>'}</div>
+   <div class="card"><h3 style="margin-top:0">التسويات والرواتب المعتمدة</h3>${adj.length?`<table class="t"><tbody>${adj.map(a=>`<tr><td class="num">${esc(a.ym)}</td><td>${esc(HR_ADJ[a.type]?.[0]||"")}</td><td class="n">${fmt(a.amount)}</td><td class="muted">${esc(a.note||"")}</td></tr>`).join("")}</tbody></table>`:""}${runs.length?`<table class="t" style="margin-top:8px"><tbody>${runs.map(r=>`<tr><td class="num">${esc(r.ym)}</td><td>كشف معتمد</td><td class="n"><b>${fmt(r.row.net)}</b></td></tr>`).join("")}</tbody></table>`:""}${!adj.length&&!runs.length?'<p class="hint">لا يوجد.</p>':""}</div></div>`;
+}
+function bindHREmp(){
+  const e=hrEmp(S.route.arg); if(!e) return; const on=(s,f)=>{ const el=$(s); if(el) el.onclick=f; };
+  on("#he-edit",()=>hrEmpForm(e)); on("#he-adj",()=>hrAdjForm(S.hrPayYm||hrMonthNow(),e.id)); on("#he-lv",()=>hrLeaveForm({eid:e.id,type:"annual",from:todayISO(),to:todayISO(),paid:true,_new:1}));
+  on("#he-term",()=>hrTermForm(e)); on("#he-slip",()=>hrSlip(e.id,S.hrPayYm||hrMonthNow()));
+  on("#he-rein",()=>confirmBox("إعادة تفعيل "+e.name+"؟","إعادة تفعيل",async()=>{ await hrSave(e.id,{status:"active",termDate:"",termReason:""},"إعادة تفعيل موظف",e.name); toast("تم"); }));
+}
+const hrCo = () => esc(S.settings?.company?.nameAr||S.settings?.company?.name||"الحرم للصيانة والزراعة");
+function hrPrintDoc(title, body){
+  const w=window.open("","_blank"); if(!w){ toast("اسمح بالنوافذ المنبثقة للطباعة"); return; }
+  w.document.write(`<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>${esc(title)}</title><style>body{font:12px Tahoma,Arial;margin:22px;color:#111}h2{margin:0 0 4px}table{width:100%;border-collapse:collapse;margin-top:10px}th,td{border:1px solid #bbb;padding:4px 6px}th{background:#eef1f6}.n{text-align:left}.s{display:flex;gap:60px;margin-top:40px}.s div{flex:1;border-top:1px solid #333;padding-top:6px;text-align:center}</style></head><body><div style="font-weight:bold">${hrCo()}</div>${body}<script>onload=()=>print()<\/script></body></html>`); w.document.close();
+}
+function hrSlip(eid, ym){
+  const e=hrEmp(eid); if(!e) return; const run=hrRun(ym), p=(run&&(run.rows||[]).find(r=>r.eid===eid))||hrPay(e,ym);
+  const L=[["الراتب الثابت المستحق ("+p.empDays+" يوم)",p.earned,1],["عمل أيام الراحة/العطلات ("+p.restWork+" يوم)",p.restPay,1],["الساعات الإضافية ("+fmt(p.otN+p.otR,1)+" س)",p.otPay,1],["مكافآت",p.bonus,1],["خصم غياب ("+p.absent+" يوم)",p.absentDed,-1],["إجازة بدون راتب ("+p.unpaid+" يوم)",p.unpaidDed,-1],["سلف وجزاءات وخصومات",p.deds,-1]].filter(x=>+x[1]);
+  hrPrintDoc("قسيمة راتب "+e.name+" "+ym,`<h2>قسيمة راتب — ${esc(ym)}${run?"":" (تقديري)"}</h2><div>${esc(e.name)} · ${esc(e.code||"")} · ${esc(e.title||"")} · ${esc(e.site||"")} · إقامة ${esc(e.qid||"—")}</div>
+   <table><thead><tr><th>البند</th><th class="n">مستحق</th><th class="n">مستقطع</th></tr></thead><tbody>${L.map(([l,v,s])=>`<tr><td>${esc(l)}</td><td class="n">${s>0?fmt(v):""}</td><td class="n">${s<0?fmt(v):""}</td></tr>`).join("")}</tbody>
+   <tfoot><tr><th>صافي الراتب</th><th class="n" colspan="2">${fmt(p.net)} ر.ق</th></tr></tfoot></table><p>التحويل إلى: ${esc(e.bank||"")} ${esc(e.account||"")}</p><div class="s"><div>الموظف</div><div>المحاسب</div><div>المدير</div></div>`);
+}
+function hrPrintPay(ym){
+  const {rows,run}=hrPayroll(ym), t=k=>fmt(rows.reduce((s,r)=>s+(+r[k]||0),0));
+  hrPrintDoc("كشف رواتب "+ym,`<h2>كشف رواتب ${esc(ym)} ${run?"— معتمد":"— تقديري"}</h2><table><thead><tr><th>#</th><th>الموظف</th><th>الموقع</th><th>الإقامة</th><th class="n">الثابت</th><th class="n">أيام</th><th class="n">غياب</th><th class="n">إضافات</th><th class="n">خصومات</th><th class="n">الصافي</th><th>البنك</th></tr></thead><tbody>
+   ${rows.map((r,i)=>`<tr><td>${i+1}</td><td>${esc(r.name)}</td><td>${esc(r.site||"")}</td><td>${esc(r.qid)}</td><td class="n">${fmt(r.gross)}</td><td class="n">${r.empDays}</td><td class="n">${r.absent}</td><td class="n">${fmt(r.extra)}</td><td class="n">${fmt(r.totDed)}</td><td class="n"><b>${fmt(r.net)}</b></td><td>${esc(r.bank)}</td></tr>`).join("")}</tbody>
+   <tfoot><tr><th colspan="4">الإجمالي</th><th class="n">${t("gross")}</th><th colspan="2"></th><th class="n">${t("extra")}</th><th class="n">${t("totDed")}</th><th class="n">${t("net")}</th><th></th></tr></tfoot></table><div class="s"><div>إعداد: المحاسب</div><div>مراجعة</div><div>اعتماد: المدير</div></div>`);
+}
+/* ملف SIF لنظام حماية الأجور — نفس تنسيق ملف الشيت القديم (CBQ) */
+function hrSIF(ym){
+  const c=hrCfg(), {rows,run}=hrPayroll(ym);
+  if(!c.employerEID||!c.payerIBAN){ toast("أكمل رقم المنشأة و IBAN الشركة من «إعدادات HR»"); S.hrTab="cfg"; render(); return; }
+  const ok=rows.filter(r=>r.account&&r.net>0), miss=rows.filter(r=>!r.account);
+  const go_=()=>{ const n=new Date(), p2=x=>String(x).padStart(2,"0"), fd=n.getFullYear()+p2(n.getMonth()+1)+p2(n.getDate()), ft=p2(n.getHours())+p2(n.getMinutes());
+    const total=r2(ok.reduce((s,r)=>s+r.net,0)), q=v=>{ const s=String(v??""); return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s; };
+    const L=["Employer EID,File Creation Date,File Creation Time,Payer EID,Payer QID,Payer Bank Short Name,Payer IBAN,Salary Year and Month,Total Salaries,Total Records,SIF Version",
+      [c.employerEID,fd,ft,c.employerEID,"",c.payerBank,c.payerIBAN,ym.replace("-",""),total.toFixed(2),ok.length,1].map(q).join(","),
+      "Record Sequence,Employee QID,Employee Visa ID,Employee Name,Employee Bank Short Name,Employee Account,Salary Frequency,Number of Working days,Net Salary,Basic Salary,Extra hours,Extra income,Deductions,Payment Type,Notes / Comments,Housing Allowance,Food Allowance,Transportation Allowance,Over Time Allowance,Deduction Reason Code,Extra Field 1,Extra Field 2"];
+    ok.forEach((r,i)=>L.push([i+1,r.qid,r.visa,r.name,r.bank||"CBQ",r.account,"M",r.workDays,r.net.toFixed(2),(+r.basic).toFixed(2),r2(r.otN+r.otR),r2(r.extra-r.otPay).toFixed(2),r.totDed.toFixed(2),"Normal Payment","",(+r.housing).toFixed(2),(+r.food).toFixed(2),(+r.transport).toFixed(2),r.otPay.toFixed(2),r.dcode,"",""].map(q).join(",")));
+    saveFile(`SIF_${c.employerEID}_${c.payerBank}_${fd}_${ft}.csv`,new Blob([L.join("\r\n")],{type:"text/csv"})); audit("تصدير ملف SIF",ym,ok.length+" موظف — "+fmt(total)); };
+  modal(`<h3>ملف SIF — رواتب ${esc(ym)}</h3><p>${ok.length} موظف بصافي <b>${fmt(ok.reduce((s,r)=>s+r.net,0))}</b> ر.ق · من حساب ${esc(c.payerBank)} ${esc(c.payerIBAN)}</p>
+   ${run?'<p class="chip paid" style="display:inline-block">الكشف معتمد</p>':'<p class="chip pending" style="display:inline-block">الكشف غير معتمد — يُفضّل اعتماده قبل إرسال الملف للبنك</p>'}
+   ${miss.length?`<p style="color:var(--bad)">لن يدخل الملف (لا يوجد حساب بنكي): ${miss.map(r=>esc(r.name)).join("، ")}</p>`:""}
+   ${ok.some(r=>!r.qid)?`<p style="color:var(--bad)">بدون رقم إقامة: ${ok.filter(r=>!r.qid).map(r=>esc(r.name)).join("، ")} — البنك قد يرفض السطر.</p>`:""}
+   <div class="foot"><button class="btn" data-close>إلغاء</button><button class="btn primary" id="sif-ok">تنزيل الملف</button></div>`,(bg,close)=>{ $("#sif-ok",bg).onclick=()=>{ go_(); close(); }; });
+}
+function hrExportEmps(){
+  if(!window.XLSX){ toast("مكتبة Excel لم تُحمّل بعد"); return; }
+  const wb=XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(hrEmps(true).map(e=>{ const sv=hrService(e); return {"الكود":e.code,"الاسم":e.name,"الجنسية":e.nationality,"المسمى":e.title,"الموقع":e.site,"تاريخ التعيين":e.joinDate,"الأساسي":+e.salary||0,"سكن":+e.housing||0,"طعام":+e.food||0,"مواصلات":+e.transport||0,"أخرى":+e.otherAllow||0,"الإجمالي":hrGross(e),"البنك":e.bank,"الحساب":e.account,"الإقامة":e.qid,"انتهاء الإقامة":e.qidExp,"التأشيرة":e.visa,"الجواز":e.passNo,"انتهاء الجواز":e.passExp,"الجوال":e.phone,"الحالة":e.status==="terminated"?"منتهي الخدمة "+(e.termDate||""):"نشط","سنوات الخدمة":sv.years,"رصيد السنوية":sv.annualBal,"نهاية الخدمة التقديرية":sv.eosb}; })),"الموظفون");
+  saveFile(`Alharam-HR-Employees-${todayISO()}.xlsx`,new Blob([XLSX.write(wb,{type:"array",bookType:"xlsx"})]));
+}
+function hrExportAtt(){
+  if(!window.XLSX){ toast("مكتبة Excel لم تُحمّل بعد"); return; }
+  const ym=S.hrAttYm||hrMonthNow(), wb=XLSX.utils.book_new(), dim=hrDim(ym);
+  hrSites().forEach(s=>{ const E=hrEmps(true).filter(e=>e.site===s); if(!E.length) return;
+    XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(E.map(e=>{ const o={"الموظف":e.name}; for(let i=1;i<=dim;i++){ const d=ym+"-"+String(i).padStart(2,"0"), a=hrAtt(s,d), r=a&&(a.rows||[]).find(x=>x.eid===e.id); o[i]=r?HR_ST[r.st]+(+r.ot?" +"+r.ot:""):""; } const p=hrPay(e,ym); o["حضور"]=p.present; o["غياب"]=p.absent; o["إضافي"]=r2(p.otN+p.otR); return o; })),s.slice(0,30)); });
+  if(!wb.SheetNames.length){ toast("لا يوجد بيانات"); return; }
+  saveFile(`Alharam-HR-Attendance-${ym}.xlsx`,new Blob([XLSX.write(wb,{type:"array",bookType:"xlsx"})]));
+}
+function hrExportPay(ym){
+  if(!window.XLSX){ toast("مكتبة Excel لم تُحمّل بعد"); return; }
+  const {rows}=hrPayroll(ym), wb=XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(rows.map(r=>({"الكود":r.code,"الموظف":r.name,"الموقع":r.site,"الإقامة":r.qid,"الأساسي":r.basic,"الثابت":r.gross,"أيام مستحقة":r.empDays,"المستحق":r.earned,"حضور":r.present,"غياب":r.absent,"بدون راتب":r.unpaid,"خصم غياب":r.absentDed,"خصم بدون راتب":r.unpaidDed,"إضافي عادي (س)":r.otN,"إضافي راحة (س)":r.otR,"قيمة الإضافي":r.otPay,"أيام راحة عمل":r.restWork,"قيمة أيام الراحة":r.restPay,"مكافآت":r.bonus,"سلف وجزاءات":r.deds,"الصافي":r.net,"البنك":r.bank,"الحساب":r.account}))),"الرواتب "+ym);
+  saveFile(`Alharam-Payroll-${ym}.xlsx`,new Blob([XLSX.write(wb,{type:"array",bookType:"xlsx"})]));
+}
+/* استيراد ورقة «الموظفون» من شيت جوجل القديم (ملف ← تنزيل ← Excel) */
+function hrImport(){
+  const inp=document.createElement("input"); inp.type="file"; inp.accept=".xlsx,.xls,.csv";
+  inp.onchange=async()=>{ const f=inp.files[0]; if(!f) return;
+    try{ const wb=XLSX.read(new Uint8Array(await f.arrayBuffer()),{type:"array",cellDates:true});
+      const sn=wb.SheetNames.find(n=>n.includes("الموظف"))||wb.SheetNames[0], R=XLSX.utils.sheet_to_json(wb.Sheets[sn],{defval:""});
+      const iso=v=>{ if(!v) return ""; if(v instanceof Date) return new Date(v.getTime()-v.getTimezoneOffset()*60000).toISOString().slice(0,10); if(typeof v==="number") return new Date(Date.UTC(1899,11,30)+v*864e5).toISOString().slice(0,10); const s=String(v).trim(); const m=s.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})$/); return m?`${m[3]}-${m[2].padStart(2,"0")}-${m[1].padStart(2,"0")}`:/^\d{4}-\d{2}-\d{2}/.test(s)?s.slice(0,10):""; };
+      const g=(r,...k)=>{ for(const x of k){ if(r[x]!==undefined&&r[x]!=="") return r[x]; } return ""; };
+      const have=new Set(hrEmps(true).map(e=>String(e.qid||"").trim()).filter(Boolean)), haveN=new Set(hrEmps(true).map(e=>e.name));
+      const L=R.map(r=>({name:String(g(r,"الاسم","Name")).trim(),code:String(g(r,"ID","الكود")).trim(),nationality:String(g(r,"الجنسية")).trim(),title:String(g(r,"المسمى الوظيفي","المسمى")).trim(),site:String(g(r,"الموقع")).trim(),salary:r2(Number(String(g(r,"الراتب الأساسي","الراتب")).replace(/,/g,""))||0),joinDate:iso(g(r,"تاريخ التعيين")),qid:String(g(r,"رقم الإقامة")).trim(),qidExp:iso(g(r,"تاريخ انتهاء الإقامة")),email:String(g(r,"البريد الإلكتروني")).trim(),phone:String(g(r,"رقم الهاتف")).trim(),account:String(g(r,"رقم_الحساب_البنكي","رقم الحساب البنكي")).replace(/\s/g,"").toUpperCase(),bank:String(g(r,"اسم_البنك","اسم البنك")||"CBQ").trim(),st:String(g(r,"الحالة")).trim()}))
+        .filter(x=>x.name&&x.st!=="محذوف");
+      const neu=L.filter(x=>!(x.qid&&have.has(x.qid))&&!haveN.has(x.name)), dup=L.length-neu.length;
+      if(!L.length){ toast("لم أجد أعمدة «الاسم» في الملف"); return; }
+      modal(`<h3>استيراد الموظفين من «${esc(sn)}»</h3><p>${neu.length} موظف جديد${dup?` · ${dup} موجود مسبقاً (سيُتجاهل)`:""}${neu.filter(x=>x.st==="منتهي_الخدمة").length?` · منهم ${neu.filter(x=>x.st==="منتهي_الخدمة").length} منتهي الخدمة`:""}</p>
+       <div class="tw" style="max-height:320px;overflow:auto"><table class="t"><thead><tr><th>الاسم</th><th>الموقع</th><th class="n">الراتب</th><th>الإقامة</th><th>الحساب</th></tr></thead><tbody>${neu.map(x=>`<tr><td>${esc(x.name)}</td><td>${esc(x.site)}</td><td class="n">${fmt0(x.salary)}</td><td class="code">${esc(x.qid)}</td><td class="code">${esc(x.account?"…"+x.account.slice(-6):"—")}</td></tr>`).join("")}</tbody></table></div>
+       <p class="hint">البدلات والجواز ورصيد الإجازة غير موجودة في الشيت القديم — رصيد الإجازة يبدأ من اليوم بصفر؛ عدّل الرصيد الافتتاحي والبدلات من ملف كل موظف.</p><div class="foot"><button class="btn" data-close>إلغاء</button><button class="btn primary" id="hi-ok" ${neu.length?"":"disabled"}>استيراد ${neu.length}</button></div>`,(bg,close)=>{
+        $("#hi-ok",bg).onclick=async()=>{ const b=$("#hi-ok",bg); b.disabled=true; let mx=hrEmps(true).reduce((m,x)=>Math.max(m,+(String(x.code||"").match(/(\d+)$/)||[0,0])[1]),0);
+          for(const x of neu){ const {st,...d}=x, nid=uid("hr"), rec={kind:"emp",...d,code:d.code||"EMP-"+String(++mx).padStart(4,"0"),status:st==="منتهي_الخدمة"?"terminated":"active",leaveFrom:todayISO(),leaveOpen:0,housing:0,food:0,transport:0,otherAllow:0,createdAt:new Date().toISOString(),createdBy:actor(),importedFrom:"google-sheet"}; await Store.save("hr",nid,rec); if(!hrDocs().some(d=>d.id===nid)) (S.hr=S.hr||[]).push({...rec,id:nid}); }
+          const sites=[...new Set(neu.map(x=>x.site).filter(Boolean))], c=hrCfg(); if(sites.some(s=>!(c.sites||[]).includes(s))) await hrSave("hr-cfg",{kind:"cfg",sites:[...new Set([...(c.sites||[]),...sites])]},"تحديث مواقع HR","hr-cfg");
+          await audit("استيراد موظفين من الشيت القديم",sn,neu.length+" موظف"); close(); toast("تم استيراد "+neu.length+" موظف"); };
+      });
+    }catch(err){ toast("تعذر قراءة الملف: "+(err.message||err)); } };
+  inp.click();
 }
 
 boot();
