@@ -4050,7 +4050,7 @@ const REC_T = {
   amount:{t:"مبلغ الفاتورة مختلف بين الكشف والنظام",o:{soa:"المعتمد مبلغ الكشف",sys:"المعتمد مبلغ النظام (يُصحّح الكشف)",review:"تحتاج مراجعة"},s:"soa"},
   dup:{t:"رقم فاتورة مكرر في الكشف",o:{accept:"صحيح (فاتورتان مختلفتان)",reject:"خطأ — يُستبعد التكرار من الرصيد",review:"تحتاج مراجعة"},s:"review"},
   adj:{t:"قيد في الكشف بدون مستند واضح",o:{accept:"اعتماده كما هو",reject:"استبعاده من الرصيد",review:"تحتاج مراجعة"},s:"review"},
-  extra:{t:"فاتورة في النظام وغير موجودة في الكشف",o:{tostmt:"تُضاف للكشف (مستحقة على العميل)",ignore:"لا تُحسب (مسددة/ملغاة/ليست عليه)",review:"تحتاج مراجعة"},s:"review"},
+  extra:{t:"فاتورة في النظام وغير موجودة في الكشف",o:{tostmt:"تُضاف للكشف (مستحقة على العميل)",settle:"تُقفل في النظام (الكشف هو المرجع)",ignore:"لا تُحسب (مسددة/ملغاة/ليست عليه)",review:"تحتاج مراجعة"},s:"review"},
   oldref:{t:"فواتير بأرقام مرجعية قديمة لا يعرفها النظام",o:{accept:"اعتمادها كما في الكشف",review:"تحتاج مراجعة"},s:"accept"},
   receipts:{t:"تحصيلات الكشف غير مسجلة في النظام",o:{record:"تسجيلها على فواتير العميل (الأقدم أولاً)",skip:"لا تُسجّل"},s:"record"},
   qbye:{t:"فرق رصيد QuickBooks في تاريخ القطع",o:{adjust:"قيد تسوية بالفرق في QuickBooks",review:"تحتاج مراجعة",skip:"بدون تسوية"},s:"review"},
@@ -4163,7 +4163,7 @@ function viewRecon(id){
   <div class="kpis mini" style="margin-bottom:12px">
    <div class="kpi"><div class="l">رصيد كشف الحساب</div><div class="v">${fmt(r.closing)}</div><div class="s">شامل المحتجزات</div></div>
    <div class="kpi"><div class="l">الرصيد بعد قراراتك</div><div class="v">${fmt(bal)}</div><div class="s">${Math.abs(bal-r.closing)>0.01?`فرق ${fmt(r2(bal-r.closing))} عن الكشف`:"مطابق للكشف"}</div></div>
-   <div class="kpi"><div class="l">رصيد النظام</div><div class="v">${fmt(sysB)}</div><div class="s" style="${Math.abs(sysB-bal)>0.01?"color:var(--bad)":""}">${Math.abs(sysB-bal)>0.01?`فرق ${fmt(r2(sysB-bal))}`:"مطابق"}</div></div>
+   <div class="kpi"><div class="l">رصيد النظام</div><div class="v">${fmt(sysB)}</div><div class="s" style="${Math.abs(sysB-bal)>0.01?"color:var(--bad)":""}">${Math.abs(sysB-bal)>0.01?`فرق ${fmt(r2(sysB-bal))}`:"مطابق"}${r.final?` · مطابقة نهائية ${dmy(r.final.at.slice(0,10))}${Math.abs(r.final.residual)>0.01?` (تسوية ${fmt(r.final.residual)})`:""}`:""}</div></div>
    <div class="kpi"><div class="l">رصيد QuickBooks</div><div class="v">${r.qb&&r.qb.balance!=null?fmt(r.qb.balance):"—"}</div><div class="s" style="${r.qb&&Math.abs(r.qb.balance-bal)>0.01?"color:var(--bad)":""}">${r.qb?(Math.abs(r.qb.balance-bal)>0.01?`فرق ${fmt(r2(r.qb.balance-bal))} · ${new Date(r.qb.at).toLocaleDateString("en-GB")}`:"مطابق"):"اضغط «مقارنة QuickBooks»"}</div></div>
    <div class="kpi"><div class="l">المحتجزات ضمن الرصيد</div><div class="v">${fmt(retT)}</div><div class="s">${ret.length} فاتورة</div></div></div>
   <div class="tabs" role="tablist">${[["items",`الفروق والقرارات (${(r.items||[]).filter(x=>!/^qb/.test(x.type)).length})`],["qb",`QuickBooks${qbItems.length?` (${qbItems.length})`:""}`],["lines","كشف الحساب"],["ret",`المحتجزات (${ret.length})`]].map(([k,t])=>`<button role="tab" data-rtab="${k}" class="${tab===k?"on":""}">${t}</button>`).join("")}</div>
@@ -4174,7 +4174,7 @@ function viewRecon(id){
    :tab==="qb"?`<div class="panel"><h2>QuickBooks</h2><p class="hint">آخر تحديث لـ QuickBooks لهذا العميل غالباً كان بقيود شهرية حتى تاريخ القطع. حركات الكشف بعد هذا التاريخ تظهر هنا شهراً بشهر وتختار لكل شهر: <b>تفصيلي</b> (فاتورة QuickBooks لكل فاتورة وتحصيل لكل شيك/تحويل — تظهر أعمار الديون وتُربط التحصيلات بالفواتير) أو <b>ملخص</b> (قيد يومية واحد للشهر بإجمالي الفواتير وإجمالي التحصيلات — أسرع لكن بدون تفاصيل فواتير).</p>
      <div class="grid g4" style="align-items:end"><label class="f">تاريخ القطع (آخر تحديث في QuickBooks)<input type="date" class="i" id="rq-cut" value="${esc(r.cutoff||"2025-12-31")}" ${adm?"":"disabled"}></label>
       <label class="f">حساب الإيراد (للملخص والتسوية)<select class="i" id="rq-rev" ${adm?"":"disabled"}>${qbCoa("receipt").filter(a=>/^4|الخدمات|غير مصنف/.test(a[1]||a[2])).map(a=>`<option value="${a[0]}" ${String((r.qbAcc||{}).rev||"48")===a[0]?"selected":""}>${esc((a[1]?a[1]+" · ":"")+a[2])}</option>`).join("")}</select></label>
-      <label class="f">حساب العملاء (A/R)<select class="i" id="rq-ar" ${adm?"":"disabled"}>${[["17","Accounts Receivable (قيود 2025)"],["9","الحسابات المدينة (A/R) — فواتير النظام"]].map(([v,t])=>`<option value="${v}" ${String((r.qbAcc||{}).ar||"17")===v?"selected":""}>${esc(t)}</option>`).join("")}</select></label>
+      <label class="f">حساب العملاء (A/R)<select class="i" id="rq-ar" ${adm?"":"disabled"}>${[["9","الحسابات المدينة (A/R) — الحساب الموحد للعملاء"],["17","Accounts Receivable 1200 (مُقفل — نُقل رصيده 01/01/2026)"]].map(([v,t])=>`<option value="${v}" ${String((r.qbAcc||{}).ar||"9")===v?"selected":""}>${esc(t)}</option>`).join("")}</select></label>
       <div>${MCP&&adm?`<button class="btn" id="rq-cmp">مقارنة QuickBooks</button>`:""}</div></div>
      ${r.qb?`<p class="hint" style="margin-top:8px">رصيد QuickBooks الآن <b>${fmt(r.qb.balance)}</b>${r.qb.after?` — منه ${fmt(r.qb.after)} حركات بعد تاريخ القطع`:""} · رصيده في تاريخ القطع <b>${fmt(r.qb.atCut)}</b> · الكشف في نفس التاريخ <b>${fmt(r.qb.soaCut)}</b>.</p>`:""}
      ${adm&&pendQb&&MCP?`<button class="btn primary" id="rq-post">ترحيل البنود المعتمدة إلى QuickBooks (${pendQb})</button>`:""}<p class="hint" id="rq-res"></p></div>
@@ -4205,6 +4205,14 @@ function bindRecon(){
 }
 
 /* ---- execute system decisions ---- */
+/* breakdown of the closing adjustment: statement amount vs system amount per invoice */
+function recResLines(x,amt){ const L=[]; let sum=0;
+  for(const l of x.lines){ if(!(l.dr>0)) continue; const i=l.inv&&invById(l.inv);
+    if(i&&i.customerId===x.customerId){ const t=calc(i).total, d=r2(l.dr-t); if(Math.abs(d)>0.01){ L.push({desc:`فرق مبلغ ${l.desc} — الكشف ${fmt(l.dr)} / النظام ${fmt(t)}${(i.deductions||[]).length?" (محتجزات/استقطاعات)":""}`,unit:"",qty:1,price:d}); sum=r2(sum+d); } }
+    else if(!i){ L.push({desc:`${l.desc||"حركة مدينة"} — موجودة في الكشف${l.date?" "+dmy(l.date):""}`,unit:"",qty:1,price:r2(l.dr)}); sum=r2(sum+l.dr); } }
+  const rem=r2(amt-sum); if(Math.abs(rem)>0.01) L.push({desc:"فروق أخرى بين الكشف والنظام (تسويات/مقاصة/تكرار)",unit:"",qty:1,price:rem});
+  return L.length?L:[{desc:"تسوية رصيد وفق كشف الحساب المعتمد",unit:"",qty:1,price:amt}];
+}
 async function recExecute(id){
   const x=clone(recById(id)); const c=custById(x.customerId); let n=0;
   const mark=(it,msg)=>{ it.done={at:new Date().toISOString(),by:actor(),msg}; n++; };
@@ -4214,6 +4222,25 @@ async function recExecute(id){
         const iid=S.invoices.some(i=>i.id===it.no)?uid("inv"):it.no, now=new Date().toISOString(), amt=r2(it.amount);
         const doc={kind:"invoice",no:it.no,date:l?.date||x.asOf,dueDate:"",customerId:x.customerId,customerName:c?.nameEn||c?.name||x.customerName,customerNameEn:c?.nameEn||"",lines:[{desc:l?.desc||it.no,unit:"",qty:1,price:amt}],deductions:[],discount:0,payments:[],linked:[],status:"issued",imported:true,source:"soa",subtotal:amt,total:amt,paid:0,balance:amt,year:+(String(l?.date||x.asOf).slice(0,4)),notes:"أُضيفت من مطابقة كشف حساب العميل بتاريخ "+dmy(x.asOf),createdAt:now,createdBy:actor(),issuedAt:now,issuedBy:actor(),history:[{at:now,by:actor(),action:"إضافة من مطابقة كشف الحساب"}]};
         await Store.save("invoices",iid,doc); S.invoices.push({...doc,id:iid}); if(l) l.inv=iid; mark(it,"أُضيفت للنظام"); }
+      else if(it.type==="extra"&&d==="settle"){ const inv=invById(it.inv); if(!inv||inv.customerId!==x.customerId){ mark(it,"لم تعد على هذا العميل (نُقلت)"); continue; } const bal=calc(inv).balance; const at=new Date().toISOString();
+        if(bal>0.004){ const first=x.lines.filter(q=>q.date).map(q=>q.date).sort()[0]||"";
+          if(inv.date&&first&&inv.date<first) await patchInvoice(inv.id,{payments:[...(inv.payments||[]),{id:uid("p"),date:inv.date,amount:bal,method:"مسددة قبل بداية الكشف",ref:"SOA",src:"soa-bf",by:actor(),at}]},"إقفال فاتورة سابقة لبداية كشف الحساب (رصيد مُرحّل صفر)");
+          else await patchInvoice(inv.id,{credits:[...(inv.credits||[]),{id:uid("cr"),no:"SOA-ADJ",date:x.asOf,amount:bal,reason:"soa",note:"غير موجودة في كشف الحساب المعتمد",at,by:actor()}]},"تسوية: فاتورة غير موجودة في كشف الحساب المعتمد"); }
+        mark(it,bal>0.004?"أُقفلت في النظام":"مقفلة بالفعل"); }
+      else if((it.type==="oldref"&&d==="accept")||(it.type==="dup"&&d==="accept")||(it.type==="adj"&&d==="accept")){
+        let rows=it.type==="dup"?(it.rows||[]).slice(1):it.type==="adj"?[it.row]:(it.rows||[]); let k2=0;
+        if(it.type==="adj"){ const q=x.lines[it.row]; if(q&&q.cr>0&&!q.paid){ let left=r2(q.cr); const at=new Date().toISOString();
+            for(const i0 of custOpenInvs(x.customerId).filter(i=>!i.excluded)){ if(left<=0.004) break; const i=invById(i0.id); const a=r2(Math.min(left,calc(i).balance)); if(a<=0) continue; left=r2(left-a);
+              await patchInvoice(i.id,{credits:[...(i.credits||[]),{id:uid("cr"),no:"SOA-ADJ",date:q.date||x.asOf,amount:a,reason:"soa",note:q.desc||"تسوية من كشف الحساب",at,by:actor()}]},"تسوية دائنة من كشف الحساب "+fmt(a)); }
+            q.paid={adj:true,rest:left}; mark(it,"طُبّقت كتسوية دائنة"+(left>0.01?` — تبقّى ${fmt(left)}`:"")); continue; } }
+        const f0=it.type==="dup"?x.lines[(it.rows||[])[0]]?.inv:null;
+        for(const k of rows){ const q=x.lines[k]; if(!q||!(q.dr>0)) continue; if(q.inv&&!(it.type==="dup"&&q.inv===f0)) continue;
+          const ref=it.type==="dup"?`${it.no}-${String(q.date||"").slice(0,7)}`:it.type==="adj"?`SOA-ADJ-${String(q.date||x.asOf).replace(/-/g,"")}-${k}`:`SOA-${(q.desc.match(/\d{3,}/)||[k])[0]}`;
+          if(S.invoices.some(i=>invKey(i)===ref&&i.customerId===x.customerId)) continue;
+          const iid=S.invoices.some(i=>i.id===ref)?uid("inv"):ref, amt=r2(q.dr), now=new Date().toISOString();
+          const doc={kind:"invoice",no:ref,date:q.date||x.asOf,dueDate:"",customerId:x.customerId,customerName:c?.nameEn||c?.name||x.customerName,customerNameEn:c?.nameEn||"",lines:[{desc:q.desc||ref,unit:"",qty:1,price:amt}],deductions:[],discount:0,payments:[],linked:[],status:"issued",imported:true,source:"soa",subtotal:amt,total:amt,paid:0,balance:amt,year:+String(q.date||x.asOf).slice(0,4),createdAt:now,createdBy:actor()};
+          await Store.save("invoices",iid,doc); S.invoices.push({...doc,id:iid}); q.inv=iid; k2++; }
+        mark(it,k2?`أُضيفت ${k2} فاتورة من الكشف للنظام`:"معتمد كما في الكشف"); }
       else if(it.type==="othercust"&&d==="move"){ await patchInvoice(it.inv,{customerId:x.customerId,customerName:c?.nameEn||c?.name||x.customerName,customerNameEn:c?.nameEn||""},"نقل الفاتورة إلى "+(c?.nameEn||c?.name)); mark(it,"نُقلت لهذا العميل"); }
     }catch(e){ it.err=String(e.message||e); }
   }
@@ -4223,7 +4250,15 @@ async function recExecute(id){
       const res=await custPayFIFO(x.customerId,l.cr,{date:l.date,method:/check|cheque|شيك/i.test(l.desc)?"شيك":"تحويل بنكي",ref:(l.desc.match(/\d{5,}/)||[""])[0]||l.desc.slice(0,40),src:"soa"});
       l.paid={grp:res.grp,alloc:res.alloc.length,rest:res.rest}; tot=r2(tot+l.cr-res.rest); rest=r2(rest+res.rest); }
     rc.done={at:new Date().toISOString(),by:actor(),msg:`سُجّل ${fmt(tot)} على فواتير العميل${rest>0.01?` — تبقّى ${fmt(rest)} بدون فواتير مفتوحة تقابله (رصيد دائن للعميل في الكشف)`:""}`}; n++; }
-  await saveRec(id,{items:x.items,lines:x.lines},"تنفيذ قرارات مطابقة — "+n); toast(n?`نُفّذ ${n} بند`:"لا توجد بنود جاهزة للتنفيذ");
+  const pend=x.items.filter(it=>!it.done&&(!it.decision||it.decision.choice==="review")&&!["adj","dup","amount","qbye","qbmon"].includes(it.type));
+  if(!pend.length&&!x.final){ const target=recBalance(x), sys=custSysBalance(x.customerId), res=r2(sys-target), at=new Date().toISOString(), last=x.lines.filter(q=>q.date).map(q=>q.date).sort().pop()||x.asOf;
+    if(res>0.01){ let left=res; for(const i0 of custOpenInvs(x.customerId).filter(i=>!i.excluded&&String(i.date||"")<=last)){ if(left<=0.004) break; const i=invById(i0.id); const a=r2(Math.min(left,calc(i).balance)); if(a<=0) continue; left=r2(left-a);
+        await patchInvoice(i.id,{credits:[...(i.credits||[]),{id:uid("cr"),no:"SOA-ADJ",date:last,amount:a,reason:"soa",note:"تسوية فرق مطابقة كشف الحساب",at,by:actor()}]},"تسوية فرق مطابقة كشف الحساب "+fmt(a)); } }
+    else if(res<-0.01){ const amt=r2(-res), iid="soa-adj-"+x.customerId+"-"+last.replace(/-/g,""), no="SOA-ADJ-"+last.replace(/-/g,"");
+      const doc={kind:"invoice",no,date:last,dueDate:"",customerId:x.customerId,customerName:c?.nameEn||c?.name||x.customerName,customerNameEn:c?.nameEn||"",lines:recResLines(x,amt),deductions:[],discount:0,payments:[],linked:[],status:"issued",imported:true,source:"soa",subtotal:amt,total:amt,paid:0,balance:amt,year:+last.slice(0,4),createdAt:at,createdBy:actor()};
+      await Store.save("invoices",iid,doc); if(!S.invoices.some(i=>i.id===iid)) S.invoices.push({...doc,id:iid}); }
+    x.final={residual:res,target,at,by:actor(),after:custSysBalance(x.customerId)}; n++; }
+  await saveRec(id,{items:x.items,lines:x.lines,...(x.final?{final:x.final}:{})},"تنفيذ قرارات مطابقة — "+n); toast(n?`نُفّذ ${n} بند`:"لا توجد بنود جاهزة للتنفيذ");
 }
 
 /* ---- QuickBooks: compare and post ---- */
@@ -4254,7 +4289,7 @@ async function recQbCompare(id){
 }
 async function recQbPost(id){
   const res=$("#rq-res"); const x=clone(recById(id)); const qid=x.qb?.qbId||await recQbCust(x);
-  const ar=String((x.qbAcc||{}).ar||"17"), rev=String((x.qbAcc||{}).rev||"48"), bank=qbFundId("bank");
+  const ar=String((x.qbAcc||{}).ar||"9"), rev=String((x.qbAcc||{}).rev||"48"), bank=qbFundId("bank");
   const rejected=new Set(); for(const it of x.items){ const d=it.decision?.choice; if(it.type==="adj"&&d==="reject") rejected.add(it.row); if(it.type==="dup"&&d==="reject") (it.rows||[]).slice(1).forEach(k=>rejected.add(k)); }
   const findDoc=async(type,doc)=>arrOf(await mcpCall(SRV.qb,"transactions_search",{types:[type],doc_number:doc,limit:2}))[0];
   const je=async(doc,date,lines,memo)=>{ const ex=await findDoc("JournalEntry",doc); if(ex) return {id:String(ex.id),linked:true};
