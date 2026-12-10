@@ -226,6 +226,7 @@ table.t tfoot td{font-weight:700;background:var(--sunk)}
 .hbar{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1.6fr) auto;gap:8px;align-items:center;font-size:12.5px;padding-block:5px}
 .hbar .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .hbar .bar{height:9px;border-radius:5px;background:var(--sunk);overflow:hidden}
+.lbar{position:relative;height:8px;border-radius:5px;background:var(--sunk);margin:4px 0}.lbar i{display:block;height:100%;border-radius:5px;background:var(--accent)}.lbar b{position:absolute;top:-3px;width:2px;height:14px;background:var(--bad)}
 .hbar .bar i{display:block;height:100%;background:var(--accent)}
 
 /* editor */
@@ -914,7 +915,7 @@ const ROLES = {admin:"مسؤول النظام (Admin)", manager:"المدير", 
 /* the manager runs the business (approve, cancel, credit notes, reports, treasury approval) but does not manage users, settings or backups */
 const MANAGER_DENY = new Set(["settings","automation","users","backup"]);
 /* what each role may do; admin may do everything */
-const ACCOUNTANT_CAN = new Set(["treasury","lpo","invoices","edit","submit","print","pay","customers","register","send"]);
+const ACCOUNTANT_CAN = new Set(["labor","treasury","lpo","invoices","edit","submit","print","pay","customers","register","send"]);
 /* built-in accounts used until the admin saves their own; both must change the temporary password at first login */
 const DEFAULT_USERS = [{"u": "admin", "name": "CEO", "role": "admin", "salt": "9858c433283d5896dba86956", "hash": "8c3041cfb45193859229bc73925f5e846d8fb4e25acde766c2a6785eb57e9b03", "active": true, "mustChange": true}, {"u": "accountant", "name": "المحاسب", "role": "accountant", "salt": "8c9607a780ba23edea1cad41", "hash": "ce036a645e3f6e8d2dcc2a5154b775b56ce3891d07215f66af03e6fb8460d382", "active": true, "mustChange": true}];
 
@@ -1110,7 +1111,7 @@ function localLoad(){
   S.invoices=Object.entries(d.invoices||{}).map(([id,v])=>({...v,id}));
   S.customers=Object.entries(d.customers||{}).map(([id,v])=>({...v,id}));
   S.settings=deepMerge(DEFAULT_SETTINGS, d.settings||{});
-  S.counters=d.counters||{}; S.users=d.users||{}; S.meta=d.meta||{}; S.lpos=Object.entries(d.lpos||{}).map(([id,v])=>({...v,id})); S.vouchers=Object.entries(d.vouchers||{}).map(([id,v])=>({...v,id})); S.stmts=Object.entries(d.bankstmts||{}).map(([id,v])=>({...v,id})); S.recons=Object.entries(d.recons||{}).map(([id,v])=>({...v,id}));
+  S.counters=d.counters||{}; S.users=d.users||{}; S.meta=d.meta||{}; S.lpos=Object.entries(d.lpos||{}).map(([id,v])=>({...v,id})); S.vouchers=Object.entries(d.vouchers||{}).map(([id,v])=>({...v,id})); S.stmts=Object.entries(d.bankstmts||{}).map(([id,v])=>({...v,id})); S.recons=Object.entries(d.recons||{}).map(([id,v])=>({...v,id})); S.labor=Object.entries(d.labor||{}).map(([id,v])=>({...v,id}));
   S.loaded={inv:true,cus:true,set:true,users:true};
   sortData(); renderSoon();
 }
@@ -1160,6 +1161,7 @@ function subscribe(){
   DB.collection("vouchers").onSnapshot(snap=>{ S.vouchers=snap.docs.map(d=>({...d.data(),id:d.id})); renderSoon(); }, ()=>{});
   DB.collection("recons").onSnapshot(snap=>{ S.recons=snap.docs.map(d=>({...d.data(),id:d.id})); renderSoon(); }, ()=>{});
   DB.collection("bankstmts").onSnapshot(snap=>{ S.stmts=snap.docs.map(d=>({...d.data(),id:d.id})); renderSoon(); }, ()=>{});
+  DB.collection("labor").onSnapshot(snap=>{ S.labor=snap.docs.map(d=>({...d.data(),id:d.id})); renderSoon(); }, ()=>{});
   DB.collection("lpos").onSnapshot(snap=>{ S.lpos=snap.docs.map(d=>({...d.data(),id:d.id})); renderSoon(); }, ()=>{});
   DB.collection("meta").onSnapshot(snap=>{ const m={}; snap.docs.forEach(d=>m[d.id]=d.data()); S.meta=m; }, ()=>{});
   DB.collection("counters").onSnapshot(snap=>{ const c={}; snap.docs.forEach(d=>c[d.id]=d.data()); S.counters=c; }, ()=>{});
@@ -1225,17 +1227,17 @@ const daysUntil = iso => Math.round((new Date(iso+"T00:00:00")-new Date(todayISO
 const RET_AR={held:"محتجزة",due:"تستحق خلال 30 يوماً",expired:"انتهت المدة — للتحصيل",released:"تم التحصيل"};
 const RET_CHIP={held:"issued",due:"pending",expired:"cancelled-red",released:"paid"};
 const retAlerts = () => S.invoices.map(retInfo).filter(r=>r&&(r.status==="due"||r.status==="expired")).length;
-const ROUTE_PERM = {soarec:"treasury", rec:"treasury", treasury:"treasury", vch:"treasury", bank:"treasury", stmt:"treasury", lpos:"lpo", lpo:"lpo", automation:"automation", retentions:"retention", cheques:"cheques", approvals:"approve", dashboard:"dashboard", invoices:"invoices", special:"invoices", new:"edit", edit:"edit", inv:"invoices", register:"register", reports:"reports", customers:"customers", customer:"customers", statement:"statement", config:"settings", audit:"audit", sequences:"reports", rcpt:"print"};
+const ROUTE_PERM = {labor:"labor", lteam:"labor", soarec:"treasury", rec:"treasury", treasury:"treasury", vch:"treasury", bank:"treasury", stmt:"treasury", lpos:"lpo", lpo:"lpo", automation:"automation", retentions:"retention", cheques:"cheques", approvals:"approve", dashboard:"dashboard", invoices:"invoices", special:"invoices", new:"edit", edit:"edit", inv:"invoices", register:"register", reports:"reports", customers:"customers", customer:"customers", statement:"statement", config:"settings", audit:"audit", sequences:"reports", rcpt:"print"};
 function parseHash(){
   const h=decodeURIComponent((location.hash||"").slice(1));
-  const simple=["soarec","treasury","bank","lpos","automation","retentions","cheques","approvals","dashboard","invoices","special","register","reports","customers","config","audit","sequences"];
+  const simple=["labor","soarec","treasury","bank","lpos","automation","retentions","cheques","approvals","dashboard","invoices","special","register","reports","customers","config","audit","sequences"];
   if(!h) return {name:"", arg:""};
   if(simple.includes(h)) return {name:h, arg:""};
   if(h==="new"||h==="new-invoice") return {name:"new",arg:"invoice"};
   if(h==="new-proforma") return {name:"new",arg:"proforma"};
   if(h==="new-special") return {name:"new",arg:"special"};
   let m=h.match(/^rcpt-(.+)-(\d+)$/); if(m) return {name:"rcpt",arg:m[1],k:+m[2]};
-  m=h.match(/^(rec|vch|stmt|lpo|inv|edit|doc-credit|doc-invoice|doc-completion|doc-warranty|doc-cover|doc-delivery|doc-pack|customer|statement)-(.+)$/);
+  m=h.match(/^(lteam|rec|vch|stmt|lpo|inv|edit|doc-credit|doc-invoice|doc-completion|doc-warranty|doc-cover|doc-delivery|doc-pack|customer|statement)-(.+)$/);
   if(m) return {name:m[1],arg:m[2]};
   return {name:"",arg:""};
 }
@@ -1299,11 +1301,11 @@ const IC = {
 
 /* ---------------- shell ---------------- */
 const NAV=[
-  ["dashboard","لوحة التحكم",IC.dash,"dashboard"],["approvals","بانتظار الاعتماد",IC.check,"approve"],["retentions","المحتجزات",IC.lock,"retention"],["invoices","الفواتير",IC.inv,"invoices"],["new","فاتورة جديدة",IC.plus,"edit"],["lpos","أوامر الشراء (LPO)",IC.inbox,"lpo"],["treasury","الخزينة والسندات",IC.wallet,"treasury"],["bank","البنك والمطابقة",IC.bank,"treasury"],["soarec","مطابقة أرصدة العملاء",IC.users,"treasury"],
+  ["dashboard","لوحة التحكم",IC.dash,"dashboard"],["approvals","بانتظار الاعتماد",IC.check,"approve"],["retentions","المحتجزات",IC.lock,"retention"],["invoices","الفواتير",IC.inv,"invoices"],["new","فاتورة جديدة",IC.plus,"edit"],["lpos","أوامر الشراء (LPO)",IC.inbox,"lpo"],["treasury","الخزينة والسندات",IC.wallet,"treasury"],["bank","البنك والمطابقة",IC.bank,"treasury"],["soarec","مطابقة أرصدة العملاء",IC.users,"treasury"],["labor","العمالة الخارجية",IC.users,"labor"],
   ["special","الفواتير المجمعة",IC.stack,"invoices"],["register","سجل المستندات",IC.reg,"register"],["reports","التقارير",IC.rep,"reports"],["cheques","الشيكات",IC.cheque,"cheques"],["automation","الأتمتة والتكامل",IC.bolt,"automation"],
   ["sep"],["customers","العملاء",IC.users,"customers"],["sequences","التسلسل",IC.hash,"reports"],["audit","سجل التدقيق",IC.shield,"audit"],["config","الإعدادات",IC.gear,"settings"]
 ];
-function navActive(n){ const r=S.route.name; if(n==="soarec") return r==="soarec"||r==="rec"; if(n==="treasury") return r==="treasury"||r==="vch"; if(n==="bank") return r==="bank"||r==="stmt"; if(n==="lpos") return r==="lpos"||r==="lpo"; if(n==="invoices") return ["invoices","inv","edit","rcpt"].includes(r)||r.startsWith("doc"); if(n==="customers") return ["customers","customer","statement"].includes(r); return r===n; }
+function navActive(n){ const r=S.route.name; if(n==="soarec") return r==="soarec"||r==="rec"; if(n==="labor") return r==="labor"||r==="lteam"; if(n==="treasury") return r==="treasury"||r==="vch"; if(n==="bank") return r==="bank"||r==="stmt"; if(n==="lpos") return r==="lpos"||r==="lpo"; if(n==="invoices") return ["invoices","inv","edit","rcpt"].includes(r)||r.startsWith("doc"); if(n==="customers") return ["customers","customer","statement"].includes(r); return r===n; }
 function connLabel(){ return S.mode==="cloud" ? (S.stale?'<span class="conn"><i class="dot warn"></i>البيانات قد لا تكون محدّثة</span>':'<span class="conn"><i class="dot ok"></i>متصل بقاعدة البيانات السحابية</span>')
     : S.mode==="local" ? '<span class="conn"><i class="dot warn"></i>وضع محلي — الحفظ في هذا المتصفح</span>' : '<span class="conn"><i class="dot"></i>جارٍ الاتصال…</span>'; }
 function shell(content){
@@ -1367,6 +1369,8 @@ function render(){
     else if(r==="bank") html=viewBank();
     else if(r==="stmt") html=viewStmt(S.route.arg);
     else if(r==="lpos") html=viewLpos();
+    else if(r==="labor") html=viewLabor();
+    else if(r==="lteam") html=viewLabTeam(S.route.arg);
     else if(r==="lpo") html=viewLpo(S.route.arg);
   }catch(e){ console.error(e); html=`<div class="banner bad">حدث خطأ أثناء العرض: ${esc(e.message)}</div>`; }
   $("#app").innerHTML = shell(html);
@@ -3003,7 +3007,7 @@ async function backupData(){
   const out={app:"alharam-invoices",version:3,appVersion:APP_VERSION,exportedAt:new Date().toISOString(),settings:st,counters:S.counters,meta:S.meta||{},customers:S.customers,invoices:S.invoices,cheques:[],chequeTemplates:[],chequeConfig:null};
   if(S.mode==="cloud"){
     const all=async c=>{ try{ const sn=await DB.collection(c).limit(1000).get(); return sn.docs.map(d=>({...d.data(),id:d.id})); }catch(e){ return []; } };
-    out.lpos=await all("lpos"); out.vouchers=await all("vouchers"); out.bankstmts=await all("bankstmts"); out.recons=await all("recons"); out.cheques=await all("cheques"); out.chequeTemplates=await all("templates"); S.chqs=out.cheques;
+    out.lpos=await all("lpos"); out.vouchers=await all("vouchers"); out.bankstmts=await all("bankstmts"); out.recons=await all("recons"); out.labor=await all("labor"); out.cheques=await all("cheques"); out.chequeTemplates=await all("templates"); S.chqs=out.cheques;
     try{ const c=await DB.doc("config/main").get(); out.chequeConfig=c.exists?c.data():null; }catch(e){}
   } else { const d=lsRead(); out.cheques=Object.entries(d.cheques||{}).map(([id,v])=>({...v,id})); out.chequeTemplates=Object.entries(d.templates||{}).map(([id,v])=>({...v,id})); }
   out.counts={invoices:out.invoices.length,customers:out.customers.length,cheques:out.cheques.length,chequeTemplates:out.chequeTemplates.length};
@@ -4392,6 +4396,8 @@ function bind(){
   if(r==="bank") bindBank();
   if(r==="stmt") bindStmt();
   if(r==="lpos") bindLpos();
+  if(r==="labor") bindLabor();
+  if(r==="lteam") bindLabTeam();
   if(r==="lpo") bindLpo();
   if(r==="audit"){ liveInput("#aud-q",v=>S.auditQ=v); const b=$("#aud-reload"); b&&(b.onclick=()=>{AUDIT=null; render();}); }
 }
@@ -4619,11 +4625,249 @@ function bindSettings(){
       for(const c of d.lpos||[]){ const {id,...x}=c; if(okId(id)){ await Store.save("lpos",id,x); n++; } }
       for(const c of d.vouchers||[]){ const {id,...x}=c; if(okId(id)){ await Store.save("vouchers",id,x); n++; } }
       for(const c of d.bankstmts||[]){ const {id,...x}=c; if(okId(id)){ await Store.save("bankstmts",id,x); n++; } }
+      for(const c of d.labor||[]){ const {id,...x}=c; if(okId(id)){ await Store.save("labor",id,x); n++; } }
       for(const c of d.recons||[]){ const {id,...x}=c; if(okId(id)){ await Store.save("recons",id,x); n++; } }
       for(const t of d.chequeTemplates||[]){ const {id,...x}=t; if(okId(id)){ await Store.save("templates",id,x); n++; } }
       if(d.chequeConfig&&S.mode==="cloud"){ try{ await DB.doc("config/main").set(d.chequeConfig); }catch(e){} }
       if(d.settings&&S.isPlatformAdmin){ const st=deepMerge(S.settings,d.settings); delete st.users; await Store.saveSettings(st); }
       await audit("استعادة نسخة احتياطية", n+" سجل"); toast(`تمت استعادة ${n} سجل`); }); }; rd.readAsText(f); };
+}
+
+/* ================= العمالة الخارجية (فرق بيومية) =================
+   One collection "labor" with kind: team | day | exp | ded | pay | open | appr
+   - team: leader, site, workers[{id,name,cat,rate}], start, end, progress, progressLog[]
+   - day : teamId, date, rows[{wid,name,cat,rate,att(1|.5|0),ot(hours)}], amount
+   - exp : expense owed to the team (transport, food…)  -> adds to the due balance
+   - ded : deduction (absence penalty, damage, advance…) -> reduces the due balance
+   - pay : payment to the team leader -> reduces the balance (optionally creates a payment voucher)
+   - open: opening balance (old dues not entered as daily logs)
+   - appr: balance approved by management/accounts at a date (for comparison) */
+const LAB_KIND={day:"يومية",exp:"مصروف",ded:"خصم",pay:"دفعة",open:"رصيد افتتاحي"};
+const LAB_SIGN={day:1,exp:1,open:1,ded:-1,pay:-1};
+const LAB_CATS=["مصري","آسيوي","هندي","بنغالي","نيبالي","باكستاني","أخرى"];
+const labDocs = () => S.labor||[];
+const labTeams = () => labDocs().filter(d=>d.kind==="team").sort((a,b)=>(a.closed?1:0)-(b.closed?1:0)||String(a.name||"").localeCompare(String(b.name||""),"ar"));
+const labTeam = id => labDocs().find(d=>d.kind==="team"&&d.id===id);
+const labEntries = tid => labDocs().filter(d=>d.teamId===tid&&LAB_SIGN[d.kind]&&!d.cancelled).sort((a,b)=>String(a.date||"").localeCompare(String(b.date||""))||String(a.createdAt||"").localeCompare(String(b.createdAt||"")));
+const labDayAmt = rows => r2((rows||[]).reduce((s,x)=>s+(Number(x.rate)||0)*(Number(x.att)||0)+(Number(x.rate)||0)/8*(Number(x.ot)||0),0));
+function labBal(tid, upto){
+  const t={day:0,exp:0,ded:0,pay:0,open:0,days:0,manDays:0};
+  for(const e of labEntries(tid)){ if(upto&&String(e.date)>upto) continue; t[e.kind]=r2(t[e.kind]+(Number(e.amount)||0)); if(e.kind==="day"){ t.days++; t.manDays+=(e.rows||[]).reduce((s,x)=>s+(Number(x.att)||0),0); } }
+  t.earned=r2(t.day+t.exp+t.open); t.balance=r2(t.earned-t.ded-t.pay); return t;
+}
+const labAppr = tid => labDocs().filter(d=>d.kind==="appr"&&d.teamId===tid&&!d.cancelled).sort((a,b)=>String(b.date).localeCompare(String(a.date))||String(b.createdAt).localeCompare(String(a.createdAt)))[0];
+/* schedule: expected % by elapsed time vs actual progress; delay % = expected − actual (never negative) */
+function labSched(t){
+  const p=Math.max(0,Math.min(100,Number(t.progress)||0)), today=todayISO();
+  if(!t.start||!t.end) return {p,exp:null,delay:null,daysLate:0,state:"—"};
+  const d0=new Date(t.start+"T00:00:00"), d1=new Date(t.end+"T00:00:00"), now=new Date(today+"T00:00:00");
+  const dur=Math.max(1,(d1-d0)/864e5), el=Math.max(0,(now-d0)/864e5);
+  const exp=Math.min(100,r2(el/dur*100)), delay=Math.max(0,r2(exp-p));
+  const daysLate=p<100&&now>d1?Math.round((now-d1)/864e5):0;
+  const state=t.closed?"مُغلق":p>=100?"مكتمل":now<d0?"لم يبدأ":daysLate>0?"متأخر عن موعد الانتهاء":delay>10?"متأخر":"في الموعد";
+  return {p,exp,delay,daysLate,state};
+}
+const labStateCls = s => s==="مكتمل"||s==="مُغلق"?"paid":s==="في الموعد"?"issued":s==="لم يبدأ"?"draft":s==="متأخر"?"pending":"cancelled-red";
+const progBar = (p,exp) => `<div class="lbar" title="الإنجاز ${fmt0(p)}%${exp!=null?" — المفترض "+fmt0(exp)+"%":""}"><i style="width:${Math.min(100,p)}%"></i>${exp!=null?`<b style="inset-inline-start:${Math.min(100,exp)}%"></b>`:""}</div>`;
+
+async function labSave(id, data, action){
+  const now=new Date().toISOString(), old=id?labDocs().find(d=>d.id===id):null, did=id||uid("lab");
+  const rec={...(old||{}),...data,updatedAt:now,updatedBy:actor()}; delete rec.id; if(!old){ rec.createdAt=now; rec.createdBy=actor(); }
+  await Store.save("labor",did,rec);
+  const ix=labDocs().findIndex(d=>d.id===did); if(ix>=0) S.labor[ix]={...rec,id:did}; else (S.labor=S.labor||[]).push({...rec,id:did});
+  await audit(action, rec.name||rec.kind, rec.amount!=null?fmt(rec.amount):""); return did;
+}
+
+function viewLabor(){
+  const teams=labTeams(), q=(S.labQ||"").trim().toLowerCase(), showClosed=!!S.labClosed;
+  const L=teams.filter(t=>(showClosed||!t.closed)&&(!q||[t.name,t.leader,t.site,t.customer].join(" ").toLowerCase().includes(q)));
+  const rows=L.map(t=>({t,b:labBal(t.id),s:labSched(t),a:labAppr(t.id)}));
+  const act=teams.filter(t=>!t.closed), tot=r2(act.reduce((s,t)=>s+labBal(t.id).balance,0)), mon=todayISO().slice(0,7);
+  const paidMon=r2(labDocs().filter(d=>d.kind==="pay"&&!d.cancelled&&String(d.date).startsWith(mon)).reduce((s,d)=>s+(+d.amount||0),0));
+  const dayMon=r2(labDocs().filter(d=>d.kind==="day"&&!d.cancelled&&String(d.date).startsWith(mon)).reduce((s,d)=>s+(+d.amount||0),0));
+  const late=act.filter(t=>{ const s=labSched(t); return s.state.startsWith("متأخر"); }).length;
+  return `<div class="top"><div><h1>العمالة الخارجية</h1><p>فرق اليوميات: كل رئيس فريق باسمه، عماله بتسعيرة اليومية لكل واحد، الموقع ونسبة الإنجاز والتأخير، والرصيد المستحق مقارنةً بالرصيد المعتمد.</p></div>
+   <div class="actions">${can("labor")?`<button class="btn primary" id="lab-new">${IC.plus}فريق جديد</button>`:""}<button class="btn" id="lab-xls">تصدير Excel</button></div></div>
+  <div class="kpis mini" style="margin-bottom:14px">
+   <div class="kpi"><div class="l">المستحق للفرق الآن</div><div class="v" style="${tot>0?"color:var(--bad)":""}">${fmt(tot)} <small>ر.ق</small></div></div>
+   <div class="kpi"><div class="l">يوميات ${esc(mon)}</div><div class="v">${fmt(dayMon)} <small>ر.ق</small></div></div>
+   <div class="kpi"><div class="l">مدفوع ${esc(mon)}</div><div class="v">${fmt(paidMon)} <small>ر.ق</small></div></div>
+   <div class="kpi"><div class="l">فرق نشطة / متأخرة</div><div class="v">${act.length} / <span style="${late?"color:var(--bad)":""}">${late}</span></div></div></div>
+  <div class="actions" style="margin-bottom:10px"><input class="i" id="lab-q" placeholder="بحث باسم الفريق أو رئيسه أو الموقع" value="${esc(S.labQ||"")}" style="max-width:340px"><label class="chk"><input type="checkbox" id="lab-closed" ${showClosed?"checked":""}> عرض الفرق المغلقة</label></div>
+  ${rows.length?`<div class="tw"><table class="t"><thead><tr><th>الفريق / رئيس الفريق</th><th>موقع العمل</th><th class="n">العمال</th><th>المدة</th><th style="min-width:150px">الإنجاز</th><th>الحالة</th><th class="n">التأخير</th><th class="n">المستحق</th><th class="n">المعتمد</th><th class="n">الفرق</th></tr></thead><tbody>
+   ${rows.map(({t,b,s,a})=>{ const diff=a?r2(labBal(t.id,a.date).balance-(+a.amount||0)):null;
+     return `<tr class="click" data-lteam="${esc(t.id)}" style="${t.closed?"opacity:.6":""}"><td><b>${esc(t.name||"")}</b><div class="hint">${esc(t.leader||"")}${t.phone?" · "+esc(t.phone):""}</div></td><td>${esc(t.site||"")}${t.customer?`<div class="hint">${esc(t.customer)}</div>`:""}</td><td class="n">${(t.workers||[]).filter(w=>!w.off).length}</td><td class="num">${t.start?dmy(t.start):"—"}<div class="hint">${t.end?dmy(t.end):""}</div></td><td>${progBar(s.p,s.exp)}<div class="hint">${fmt0(s.p)}%${s.exp!=null?" من المفترض "+fmt0(s.exp)+"%":""}</div></td><td><span class="chip ${labStateCls(s.state)}">${s.state}</span></td><td class="n">${s.delay!=null?fmt0(s.delay)+"%":"—"}${s.daysLate?`<div class="hint" style="color:var(--bad)">${s.daysLate} يوم</div>`:""}</td><td class="n"><b>${fmt(b.balance)}</b></td><td class="n">${a?fmt(a.amount)+`<div class="hint">${dmy(a.date)}</div>`:'<span class="hint">—</span>'}</td><td class="n" style="${diff&&Math.abs(diff)>.009?"color:var(--bad)":"color:var(--ok)"}">${a?(Math.abs(diff)<.01?"مطابق":fmt(diff)):"—"}</td></tr>`; }).join("")}
+  </tbody></table></div><p class="hint">«الفرق» = رصيد النظام في تاريخ آخر اعتماد − الرصيد المعتمد من الإدارة/الحسابات في نفس التاريخ. «التأخير» = النسبة المفترض إنجازها حسب المدة المنقضية − نسبة الإنجاز الفعلية.</p>`
+  :`<div class="empty"><b>لا توجد فرق بعد</b>${can("labor")?"أضف فريقاً: اسم رئيس الفريق، موقع العمل، العمال وتسعيرة يومية كل عامل.":""}</div>`}`;
+}
+function bindLabor(){
+  const n=$("#lab-new"); if(n) n.onclick=()=>labTeamForm(null);
+  liveInput("#lab-q",v=>S.labQ=v);
+  const c=$("#lab-closed"); if(c) c.onchange=()=>{ S.labClosed=c.checked; render(); };
+  $$("[data-lteam]").forEach(tr=>tr.onclick=()=>go("lteam-"+tr.dataset.lteam));
+  const x=$("#lab-xls"); if(x) x.onclick=labExport;
+}
+function labTeamForm(t){
+  const e=t?clone(t):{workers:[],start:todayISO(),progress:0};
+  let W=(e.workers||[]).map(w=>({...w}));
+  const custOpts=S.customers.filter(c=>!c.archived).map(c=>`<option ${e.customer===c.name?"selected":""}>${esc(c.name)}</option>`).join("");
+  const wRows=()=>W.map((w,k)=>`<tr data-wk="${k}" style="${w.off?"opacity:.5":""}"><td><input class="i" data-wf="name" value="${esc(w.name||"")}" placeholder="اسم العامل" dir="auto"></td><td><select class="i" data-wf="cat">${LAB_CATS.map(c=>`<option ${w.cat===c?"selected":""}>${c}</option>`).join("")}</select></td><td><input class="i ltr" data-wf="rate" inputmode="decimal" value="${esc(w.rate??"")}" placeholder="اليومية" style="max-width:110px"></td><td><label class="chk"><input type="checkbox" data-wf="off" ${w.off?"checked":""}> موقوف</label></td><td>${w.id&&labEntries(e.id||"").some(x=>(x.rows||[]).some(r=>r.wid===w.id))?"":`<button class="iconbtn" data-wdel="${k}" title="حذف">✕</button>`}</td></tr>`).join("");
+  modal(`<h3>${t?"تعديل الفريق "+esc(t.name||""):"فريق عمالة جديد"}</h3>
+   <div class="grid g2">
+    <label class="f">اسم الفريق<input class="i" id="lt-name" value="${esc(e.name||"")}" placeholder="مثال: فريق علي الصباغ — دهانات" dir="auto"></label>
+    <label class="f">رئيس الفريق (المستلم)<input class="i" id="lt-leader" value="${esc(e.leader||"")}" dir="auto"></label>
+    <label class="f">جوال رئيس الفريق<input class="i ltr" id="lt-phone" value="${esc(e.phone||"")}"></label>
+    <label class="f">موقع العمل (مدرسة / مشروع)<input class="i" id="lt-site" value="${esc(e.site||"")}" dir="auto"></label>
+    <label class="f">العميل (اختياري)<select class="i" id="lt-cust"><option value="">—</option>${custOpts}</select></label>
+    <label class="f">نوع العمل<input class="i" id="lt-scope" value="${esc(e.scope||"")}" placeholder="دهانات، أسقف، نظافة…" dir="auto"></label>
+    <label class="f">تاريخ البداية<input type="date" class="i" id="lt-start" value="${esc(e.start||"")}"></label>
+    <label class="f">تاريخ النهاية المخطط<input type="date" class="i" id="lt-end" value="${esc(e.end||"")}"></label></div>
+   <h4 style="margin:14px 0 6px">العمال وتسعيرة اليومية</h4>
+   <div class="tw"><table class="t"><thead><tr><th>الاسم</th><th>الفئة</th><th>اليومية (ر.ق)</th><th></th><th></th></tr></thead><tbody id="lt-ws">${wRows()}</tbody></table></div>
+   <div class="actions" style="margin-top:6px"><button class="btn sm" id="lt-wadd">${IC.plus}إضافة عامل</button><span class="hint">مثال: عامل مصري 120، عامل آسيوي 80 — كل عامل بتسعيرته.</span></div>
+   <label class="f" style="margin-top:8px">ملاحظات<textarea class="i" id="lt-note" rows="2" dir="auto">${esc(e.note||"")}</textarea></label>
+   ${t?`<label class="chk" style="margin-top:6px"><input type="checkbox" id="lt-closed" ${e.closed?"checked":""}> إغلاق الفريق (انتهى العمل وتمت التسوية)</label>`:""}
+   <p class="hint" id="lt-res"></p>
+   <div class="foot"><button class="btn" data-close>إلغاء</button><button class="btn primary" id="lt-ok">حفظ الفريق</button></div>`,(bg,close)=>{
+    const sync=()=>{ $$("#lt-ws tr",bg).forEach(tr=>{ const w=W[+tr.dataset.wk]; $$("[data-wf]",tr).forEach(i=>{ const f=i.dataset.wf; w[f]=f==="off"?i.checked:i.value; }); }); };
+    const draw=()=>{ $("#lt-ws",bg).innerHTML=wRows(); $$("[data-wdel]",bg).forEach(b=>b.onclick=()=>{ sync(); W.splice(+b.dataset.wdel,1); draw(); }); };
+    draw();
+    $("#lt-wadd",bg).onclick=()=>{ sync(); const last=W[W.length-1]; W.push({cat:last?.cat||"آسيوي",rate:last?.rate||""}); draw(); const ins=$$("#lt-ws [data-wf=name]",bg); ins[ins.length-1]?.focus(); };
+    $("#lt-ok",bg).onclick=async()=>{ sync(); const res=$("#lt-res",bg);
+      const name=$("#lt-name",bg).value.trim(), leader=$("#lt-leader",bg).value.trim();
+      if(!name){ res.textContent="اكتب اسم الفريق"; return; } if(!leader){ res.textContent="اكتب اسم رئيس الفريق"; return; }
+      const workers=W.filter(w=>String(w.name||"").trim()).map(w=>({id:w.id||uid("w"),name:String(w.name).trim(),cat:w.cat||"",rate:r2(Number(String(w.rate).replace(/,/g,""))||0),off:!!w.off}));
+      if(workers.some(w=>!(w.rate>0))){ res.textContent="اكتب يومية كل عامل"; return; }
+      const st=$("#lt-start",bg).value, en=$("#lt-end",bg).value; if(st&&en&&en<st){ res.textContent="تاريخ النهاية قبل البداية"; return; }
+      const data={kind:"team",name,leader,phone:$("#lt-phone",bg).value.trim(),site:$("#lt-site",bg).value.trim(),customer:$("#lt-cust",bg).value,scope:$("#lt-scope",bg).value.trim(),start:st,end:en,workers,note:$("#lt-note",bg).value.trim(),...(t?{closed:!!$("#lt-closed",bg)?.checked}:{progress:0,progressLog:[]})};
+      const b=$("#lt-ok",bg); b.disabled=true;
+      try{ const id=await labSave(t&&t.id,data,t?"تعديل فريق عمالة":"إضافة فريق عمالة"); close(); toast("تم حفظ الفريق"); go("lteam-"+id); }catch(err){ b.disabled=false; res.textContent="تعذر الحفظ: "+(err.message||err.code||err); } };
+  });
+}
+function viewLabTeam(id){
+  const t=labTeam(id); if(!t) return `<div class="empty"><b>الفريق غير موجود</b><a href="#labor">رجوع</a></div>`;
+  const b=labBal(id), s=labSched(t), a=labAppr(id), tab=S.labTab||"stmt", E=labEntries(id), cw=can("labor");
+  const aDiff=a?r2(labBal(id,a.date).balance-(+a.amount||0)):null;
+  let run=0; const stmt=E.map(e=>{ const sg=LAB_SIGN[e.kind]; run=r2(run+sg*(+e.amount||0)); return {e,sg,run}; });
+  const byCat={}; E.filter(e=>e.kind==="day").forEach(e=>(e.rows||[]).forEach(r=>{ const k=r.cat||"—"; byCat[k]=byCat[k]||{md:0,amt:0}; byCat[k].md+=+r.att||0; byCat[k].amt=r2(byCat[k].amt+(+r.rate||0)*(+r.att||0)+(+r.rate||0)/8*(+r.ot||0)); }));
+  const desc=e=>e.kind==="day"?`${(e.rows||[]).filter(r=>+r.att>0).length} عامل حاضر${(e.rows||[]).some(r=>+r.ot>0)?" + إضافي":""}${e.note?" — "+esc(e.note):""}`:esc(e.desc||e.note||"");
+  const rowBtns=e=>cw&&!e.locked?`<button class="iconbtn" data-led="${esc(e.id)}" title="تعديل">✎</button><button class="iconbtn" data-ldel="${esc(e.id)}" title="إلغاء القيد">✕</button>`:(e.voucherNo?`<span class="hint">${esc(e.voucherNo)}</span>`:"");
+  return `<div class="top"><div><a href="#labor" class="hint">← العمالة الخارجية</a><h1>${esc(t.name||"")} ${t.closed?'<span class="chip draft">مُغلق</span>':""}</h1><p>رئيس الفريق: <b>${esc(t.leader||"")}</b>${t.phone?" · "+esc(t.phone):""} · الموقع: <b>${esc(t.site||"—")}</b>${t.customer?" · "+esc(t.customer):""}${t.scope?" · "+esc(t.scope):""}</p></div>
+   <div class="actions">${cw?`<button class="btn primary" id="lt-day">${IC.plus}يومية</button><button class="btn" id="lt-exp">مصروف</button><button class="btn" id="lt-ded">خصم</button><button class="btn" id="lt-pay">دفعة</button><button class="btn" id="lt-prog">تحديث الإنجاز</button>${isAdmin()?`<button class="btn" id="lt-appr">اعتماد رصيد</button>`:""}<button class="btn" id="lt-edit">تعديل الفريق</button>`:""}<button class="btn" id="lt-print">طباعة كشف الحساب</button></div></div>
+  <div class="kpis mini" style="margin-bottom:14px">
+   <div class="kpi"><div class="l">الرصيد المستحق للفريق</div><div class="v" style="${b.balance>0?"color:var(--bad)":""}">${fmt(b.balance)} <small>ر.ق</small></div><div class="hint">يوميات ${fmt(b.day)} + مصروفات ${fmt(b.exp)}${b.open?" + افتتاحي "+fmt(b.open):""} − خصومات ${fmt(b.ded)} − مدفوع ${fmt(b.pay)}</div></div>
+   <div class="kpi"><div class="l">الرصيد المعتمد (الإدارة / الحسابات)</div><div class="v">${a?fmt(a.amount):"—"}</div><div class="hint">${a?`في ${dmy(a.date)} بواسطة ${esc(a.createdBy||"")} — ${Math.abs(aDiff)<.01?'<b style="color:var(--ok)">مطابق</b>':`<b style="color:var(--bad)">فرق ${fmt(aDiff)}</b>`}`:"لم يُعتمد رصيد بعد"}</div></div>
+   <div class="kpi"><div class="l">الإنجاز</div><div class="v">${fmt0(s.p)}%</div>${progBar(s.p,s.exp)}<div class="hint">${t.start?dmy(t.start):"—"} ← ${t.end?dmy(t.end):"—"}</div></div>
+   <div class="kpi"><div class="l">الحالة / التأخير</div><div class="v"><span class="chip ${labStateCls(s.state)}">${s.state}</span></div><div class="hint">${s.delay!=null?"نسبة التأخير "+fmt0(s.delay)+"%":""}${s.daysLate?" · "+s.daysLate+" يوم بعد موعد الانتهاء":""} · ${b.days} يوم عمل · ${fmt(b.manDays,1)} يوم/عامل</div></div></div>
+  <div class="tabs" role="tablist">${[["stmt","كشف الحساب"],["days","اليوميات"],["workers","العمال والتسعيرة"],["prog","سجل الإنجاز"]].map(([k,x])=>`<button role="tab" data-ltab="${k}" class="${tab===k?"on":""}">${x}</button>`).join("")}</div>
+  ${tab==="stmt"?(stmt.length?`<div class="tw"><table class="t"><thead><tr><th>التاريخ</th><th>النوع</th><th>البيان</th><th class="n">له (مستحق)</th><th class="n">عليه (خصم/دفع)</th><th class="n">الرصيد</th><th></th></tr></thead><tbody>
+     ${stmt.map(({e,sg,run})=>`<tr><td class="num">${dmy(e.date)}</td><td><span class="tag" style="color:${sg>0?"var(--bad)":"var(--good)"}">${LAB_KIND[e.kind]}</span></td><td>${desc(e)}${e.qb?` <span class="chip paid" title="مسجّل في QuickBooks">QB ${esc(e.qb)}</span>`:""}</td><td class="n">${sg>0?fmt(e.amount):""}</td><td class="n">${sg<0?fmt(e.amount):""}</td><td class="n"><b>${fmt(run)}</b></td><td>${rowBtns(e)}</td></tr>`).join("")}
+     </tbody><tfoot><tr><th colspan="3">الإجمالي</th><th class="n">${fmt(b.earned)}</th><th class="n">${fmt(r2(b.ded+b.pay))}</th><th class="n">${fmt(b.balance)}</th><th></th></tr></tfoot></table></div>`:`<div class="empty"><b>لا توجد حركات</b>سجّل يومية أو رصيداً افتتاحياً.</div>`)
+  :tab==="days"?(()=>{ const D=E.filter(e=>e.kind==="day").reverse(); return D.length?`<div class="tw"><table class="t"><thead><tr><th>التاريخ</th>${(t.workers||[]).map(w=>`<th title="${esc(w.cat)} — ${fmt0(w.rate)}">${esc(w.name)}</th>`).join("")}<th class="n">المبلغ</th><th></th></tr></thead><tbody>
+     ${D.map(e=>`<tr><td class="num">${dmy(e.date)}</td>${(t.workers||[]).map(w=>{ const r=(e.rows||[]).find(x=>x.wid===w.id); return `<td style="text-align:center">${!r||!(+r.att)?'<span class="hint">—</span>':+r.att===1?"✓":"½"}${r&&+r.ot?`<small class="hint"> +${r.ot}س</small>`:""}</td>`; }).join("")}<td class="n">${fmt(e.amount)}</td><td>${rowBtns(e)}</td></tr>`).join("")}</tbody></table></div>
+     <div class="kpis mini" style="margin-top:12px">${Object.entries(byCat).map(([k,v])=>`<div class="kpi"><div class="l">${esc(k)}</div><div class="v">${fmt(v.amt)}</div><div class="hint">${fmt(v.md,1)} يوم/عامل</div></div>`).join("")}</div>`:`<div class="empty"><b>لا توجد يوميات</b></div>`; })()
+  :tab==="workers"?`<div class="tw"><table class="t"><thead><tr><th>العامل</th><th>الفئة</th><th class="n">اليومية</th><th class="n">أيام الحضور</th><th class="n">المستحق من اليوميات</th><th>الحالة</th></tr></thead><tbody>
+     ${(t.workers||[]).map(w=>{ let md=0,amt=0; E.filter(e=>e.kind==="day").forEach(e=>(e.rows||[]).filter(r=>r.wid===w.id).forEach(r=>{ md+=+r.att||0; amt+=(+r.rate||0)*(+r.att||0)+(+r.rate||0)/8*(+r.ot||0); })); return `<tr><td>${esc(w.name)}</td><td>${esc(w.cat||"")}</td><td class="n">${fmt(w.rate)}</td><td class="n">${fmt(md,1)}</td><td class="n">${fmt(amt)}</td><td>${w.off?'<span class="chip draft">موقوف</span>':'<span class="chip issued">على رأس العمل</span>'}</td></tr>`; }).join("")}</tbody></table></div><p class="hint">تغيير اليومية يسري على اليوميات الجديدة فقط؛ اليوميات المسجلة تحتفظ بالتسعيرة وقت تسجيلها.</p>`
+  :`<div class="tw"><table class="t"><thead><tr><th>التاريخ</th><th class="n">الإنجاز</th><th>ملاحظة</th><th>بواسطة</th></tr></thead><tbody>${(t.progressLog||[]).slice().reverse().map(p=>`<tr><td class="num">${dmy(p.date)}</td><td class="n">${fmt0(p.p)}%</td><td>${esc(p.note||"")}</td><td class="muted">${esc(p.by||"")}</td></tr>`).join("")||'<tr><td colspan="4" class="hint">لا يوجد</td></tr>'}</tbody></table></div>`}`;
+}
+function bindLabTeam(){
+  const id=S.route.arg, t=labTeam(id); if(!t) return;
+  $$("[data-ltab]").forEach(b=>b.onclick=()=>{ S.labTab=b.dataset.ltab; render(); });
+  const on=(s,f)=>{ const el=$(s); if(el) el.onclick=f; };
+  on("#lt-edit",()=>labTeamForm(t)); on("#lt-day",()=>labDayForm(t,null));
+  on("#lt-exp",()=>labMoneyForm(t,"exp",null)); on("#lt-ded",()=>labMoneyForm(t,"ded",null)); on("#lt-pay",()=>labMoneyForm(t,"pay",null));
+  on("#lt-prog",()=>labProgForm(t)); on("#lt-appr",()=>labApprForm(t)); on("#lt-print",()=>labPrint(t));
+  $$("[data-led]").forEach(b=>b.onclick=()=>{ const e=labDocs().find(d=>d.id===b.dataset.led); if(!e) return; e.kind==="day"?labDayForm(t,e):labMoneyForm(t,e.kind,e); });
+  $$("[data-ldel]").forEach(b=>b.onclick=()=>{ const e=labDocs().find(d=>d.id===b.dataset.ldel); if(!e) return;
+    confirmBox(`إلغاء ${LAB_KIND[e.kind]} بتاريخ ${dmy(e.date)} بمبلغ ${fmt(e.amount)}؟ يبقى ظاهراً في سجل التدقيق.`,"إلغاء القيد",async reason=>{ await labSave(e.id,{cancelled:true,cancelReason:reason,cancelledAt:new Date().toISOString(),cancelledBy:actor()},"إلغاء "+LAB_KIND[e.kind]+" — "+t.name); toast("تم الإلغاء"); },true,true); });
+}
+function labDayForm(t, e){
+  const ws=(t.workers||[]).filter(w=>!w.off||(e&&(e.rows||[]).some(r=>r.wid===w.id)));
+  if(!ws.length){ toast("أضف عمال الفريق أولاً من «تعديل الفريق»"); return; }
+  const used=new Set(labEntries(t.id).filter(x=>x.kind==="day"&&(!e||x.id!==e.id)).map(x=>x.date));
+  const prev=e?null:labEntries(t.id).filter(x=>x.kind==="day").slice(-1)[0];
+  const rowOf=w=>(e?(e.rows||[]).find(r=>r.wid===w.id):null)||(prev?{att:((prev.rows||[]).find(r=>r.wid===w.id)||{}).att??1}:{att:1});
+  modal(`<h3>${e?"تعديل يومية "+dmy(e.date):"يومية جديدة — "+esc(t.name)}</h3>
+   <div class="grid g2"><label class="f">التاريخ<input type="date" class="i" id="ld-date" value="${esc(e?.date||todayISO())}"></label><label class="f">ملاحظة<input class="i" id="ld-note" value="${esc(e?.note||"")}" dir="auto" placeholder="مثال: دهان الدور الأول"></label></div>
+   <div class="tw" style="margin-top:8px"><table class="t"><thead><tr><th>العامل</th><th class="n">اليومية</th><th>الحضور</th><th>إضافي (ساعات)</th><th class="n">المبلغ</th></tr></thead><tbody>
+    ${ws.map(w=>{ const r=rowOf(w), rate=e?((e.rows||[]).find(x=>x.wid===w.id)?.rate??w.rate):w.rate; return `<tr data-dw="${esc(w.id)}" data-rate="${rate}"><td>${esc(w.name)}<div class="hint">${esc(w.cat||"")}</div></td><td class="n">${fmt(rate)}</td><td><select class="i" data-att style="width:auto"><option value="1" ${+r.att===1?"selected":""}>حاضر</option><option value="0.5" ${+r.att===.5?"selected":""}>نصف يوم</option><option value="0" ${!(+r.att)?"selected":""}>غائب</option></select></td><td><input class="i ltr" data-ot inputmode="decimal" value="${esc(r.ot||"")}" style="max-width:80px"></td><td class="n" data-amt></td></tr>`; }).join("")}
+   </tbody><tfoot><tr><th colspan="4">إجمالي اليومية</th><th class="n" id="ld-tot"></th></tr></tfoot></table></div>
+   <p class="hint">الساعة الإضافية = اليومية ÷ 8.</p><p class="hint" id="ld-res"></p>
+   <div class="foot"><button class="btn" data-close>إلغاء</button><button class="btn primary" id="ld-ok">حفظ اليومية</button></div>`,(bg,close)=>{
+    const rows=()=>$$("[data-dw]",bg).map(tr=>{ const w=ws.find(x=>x.id===tr.dataset.dw); return {wid:w.id,name:w.name,cat:w.cat||"",rate:+tr.dataset.rate,att:+$("[data-att]",tr).value,ot:Number($("[data-ot]",tr).value)||0}; });
+    const upd=()=>{ $$("[data-dw]",bg).forEach((tr,k)=>{ const r=rows()[k]; $("[data-amt]",tr).textContent=fmt(labDayAmt([r])); }); $("#ld-tot",bg).textContent=fmt(labDayAmt(rows())); };
+    $$("select,input",bg).forEach(i=>i.addEventListener("input",upd)); upd();
+    $("#ld-ok",bg).onclick=async()=>{ const res=$("#ld-res",bg), date=$("#ld-date",bg).value, R=rows();
+      if(!date){ res.textContent="اختر التاريخ"; return; } if(used.has(date)){ res.textContent="توجد يومية لهذا الفريق بنفس التاريخ — عدّلها بدل إضافة جديدة"; return; }
+      if(!R.some(r=>r.att>0||r.ot>0)){ res.textContent="لا يوجد حضور"; return; }
+      const b=$("#ld-ok",bg); b.disabled=true;
+      try{ await labSave(e&&e.id,{kind:"day",teamId:t.id,date,rows:R,amount:labDayAmt(R),note:$("#ld-note",bg).value.trim()},(e?"تعديل":"تسجيل")+" يومية — "+t.name); close(); toast("تم حفظ اليومية"); }catch(err){ b.disabled=false; res.textContent="تعذر الحفظ: "+(err.message||err.code||err); } };
+  });
+}
+function labMoneyForm(t, kind, e){
+  const T={exp:["مصروف على الفريق","يضاف إلى مستحق الفريق (مواصلات، أكل، أدوات اشتراها رئيس الفريق…)"],ded:["خصم","يُخصم من مستحق الفريق (غياب، تلفيات، سلفة، جزاء…)"],pay:["دفعة لرئيس الفريق","تقلل الرصيد المستحق"],open:["رصيد افتتاحي","مستحقات قديمة لم تُسجل كيوميات"]}[kind];
+  const b=labBal(t.id);
+  modal(`<h3>${e?"تعديل ":""}${T[0]} — ${esc(t.name)}</h3><p class="hint">${T[1]}. الرصيد الحالي: <b>${fmt(b.balance)}</b></p>
+   <div class="grid g2"><label class="f">التاريخ<input type="date" class="i" id="lm-date" value="${esc(e?.date||todayISO())}"></label><label class="f">المبلغ (ر.ق)<input class="i ltr" id="lm-amt" inputmode="decimal" value="${esc(e?.amount??(kind==="pay"&&b.balance>0?b.balance:""))}"></label>
+   ${kind==="pay"?`<label class="f">طريقة الدفع<select class="i" id="lm-method">${["نقداً","تحويل بنكي","شيك"].map(x=>`<option ${e?.method===x?"selected":""}>${x}</option>`).join("")}</select></label><label class="f">المرجع<input class="i ltr" id="lm-ref" value="${esc(e?.ref||"")}"></label>`:""}</div>
+   <label class="f" style="margin-top:8px">البيان<input class="i" id="lm-desc" value="${esc(e?.desc||"")}" dir="auto"></label>
+   ${kind==="pay"&&!e&&can("treasury")?`<label class="chk" style="margin-top:8px"><input type="checkbox" id="lm-vch" checked> إصدار سند صرف في الخزينة (يُعتمد ثم يُرحّل إلى QuickBooks)</label>`:""}
+   <p class="hint" id="lm-res"></p><div class="foot"><button class="btn" data-close>إلغاء</button><button class="btn primary" id="lm-ok">حفظ</button></div>`,(bg,close)=>{
+    $("#lm-ok",bg).onclick=async()=>{ const res=$("#lm-res",bg), amt=r2(Number(String($("#lm-amt",bg).value).replace(/,/g,""))), desc=$("#lm-desc",bg).value.trim(), date=$("#lm-date",bg).value||todayISO();
+      if(!(amt>0)){ res.textContent="اكتب المبلغ"; return; } if(kind!=="pay"&&!desc){ res.textContent="اكتب البيان"; return; }
+      const btn=$("#lm-ok",bg); btn.disabled=true;
+      try{ const data={kind,teamId:t.id,date,amount:amt,desc:desc||(kind==="pay"?"دفعة لرئيس الفريق "+t.leader:"")};
+        if(kind==="pay"){ data.method=$("#lm-method",bg).value; data.ref=$("#lm-ref",bg).value.trim(); }
+        if(kind==="pay"&&!e&&$("#lm-vch",bg)?.checked){
+          const acc=(qbCoa("payment").find(x=>/labou?r|عمال/i.test(x[2]))||[])[0]||"";
+          const no=await allocate(VCH_T.payment.series), appr=isAdmin();
+          const vid=await saveVoucher(null,{type:"payment",date,amount:amt,partyType:"other",party:t.leader,fund:data.method==="نقداً"?"cash":"bank",method:data.method,ref:data.ref,accountId:acc,accountName:acc?coaName("payment",acc):"",desc:`يوميات عمالة — ${t.name}${t.site?" — "+t.site:""}${desc?" — "+desc:""}`,no,status:appr?"approved":"pending",...(appr?{approvedBy:actor(),approvedAt:new Date().toISOString()}:{}),laborTeam:t.id},"إصدار سند صرف (عمالة خارجية)");
+          data.voucherId=vid; data.voucherNo=no; }
+        await labSave(e&&e.id,data,(e?"تعديل ":"تسجيل ")+LAB_KIND[kind]+" — "+t.name); close(); toast("تم الحفظ"+(data.voucherNo?" وإصدار السند "+data.voucherNo:"")); }catch(err){ btn.disabled=false; res.textContent="تعذر الحفظ: "+(err.message||err.code||err); } };
+  });
+}
+function labProgForm(t){
+  modal(`<h3>تحديث نسبة الإنجاز — ${esc(t.name)}</h3><div class="grid g2"><label class="f">نسبة الإنجاز %<input class="i ltr" id="lp-p" inputmode="decimal" value="${esc(t.progress||0)}"></label><label class="f">التاريخ<input type="date" class="i" id="lp-date" value="${todayISO()}"></label>
+   <label class="f">تاريخ النهاية المخطط<input type="date" class="i" id="lp-end" value="${esc(t.end||"")}"></label></div><label class="f" style="margin-top:8px">ملاحظة<input class="i" id="lp-note" dir="auto"></label>
+   <p class="hint" id="lp-res"></p><div class="foot"><button class="btn" data-close>إلغاء</button><button class="btn primary" id="lp-ok">حفظ</button></div>`,(bg,close)=>{
+    $("#lp-ok",bg).onclick=async()=>{ const p=Number($("#lp-p",bg).value); if(!(p>=0&&p<=100)){ $("#lp-res",bg).textContent="النسبة من 0 إلى 100"; return; }
+      const end=$("#lp-end",bg).value, note=$("#lp-note",bg).value.trim()+(end!==(t.end||"")?` (تعديل موعد الانتهاء من ${t.end?dmy(t.end):"—"} إلى ${dmy(end)})`:"");
+      await labSave(t.id,{progress:p,end,progressLog:[...(t.progressLog||[]),{date:$("#lp-date",bg).value||todayISO(),p,note,by:actor()}]},"تحديث إنجاز "+t.name+" إلى "+p+"%"); close(); toast("تم التحديث"); };
+  });
+}
+function labApprForm(t){
+  const d0=todayISO();
+  modal(`<h3>اعتماد رصيد — ${esc(t.name)}</h3><p class="hint">اكتب الرصيد المستحق للفريق كما اعتمدته الإدارة / الحسابات في التاريخ المحدد، ليقارنه النظام برصيده ويظهر الفرق.</p>
+   <div class="grid g2"><label class="f">التاريخ<input type="date" class="i" id="la-date" value="${d0}"></label><label class="f">الرصيد المعتمد (ر.ق)<input class="i ltr" id="la-amt" inputmode="decimal"></label></div>
+   <p class="hint" id="la-sys">رصيد النظام في هذا التاريخ: <b>${fmt(labBal(t.id,d0).balance)}</b></p>
+   <label class="f">ملاحظة<input class="i" id="la-note" dir="auto"></label>
+   <label class="chk" style="margin-top:6px"><input type="checkbox" id="la-open"> لا توجد يوميات مسجلة قبل هذا التاريخ — سجّل الرصيد المعتمد كرصيد افتتاحي</label>
+   <p class="hint" id="la-res"></p><div class="foot"><button class="btn" data-close>إلغاء</button><button class="btn primary" id="la-ok">اعتماد</button></div>`,(bg,close)=>{
+    const dt=$("#la-date",bg); dt.onchange=()=>{ $("#la-sys",bg).innerHTML=`رصيد النظام في هذا التاريخ: <b>${fmt(labBal(t.id,dt.value).balance)}</b>`; };
+    $("#la-ok",bg).onclick=async()=>{ const amt=r2(Number(String($("#la-amt",bg).value).replace(/,/g,""))); if(!(amt>=0)||$("#la-amt",bg).value===""){ $("#la-res",bg).textContent="اكتب الرصيد"; return; }
+      const date=dt.value||d0, note=$("#la-note",bg).value.trim();
+      if($("#la-open",bg).checked){ const cur=labBal(t.id,date).balance, gap=r2(amt-cur); if(Math.abs(gap)>.004) await labSave(null,{kind:gap>0?"open":"ded",teamId:t.id,date,amount:Math.abs(gap),desc:gap>0?"رصيد افتتاحي معتمد":"تسوية للرصيد المعتمد"},"رصيد افتتاحي — "+t.name); }
+      await labSave(null,{kind:"appr",teamId:t.id,date,amount:amt,note},"اعتماد رصيد "+t.name+" "+fmt(amt)); close(); toast("تم اعتماد الرصيد"); };
+  });
+}
+function labPrint(t){
+  const b=labBal(t.id); let run=0;
+  const rows=labEntries(t.id).map(e=>{ const sg=LAB_SIGN[e.kind]; run=r2(run+sg*(+e.amount||0)); return `<tr><td>${dmy(e.date)}</td><td>${LAB_KIND[e.kind]}</td><td>${e.kind==="day"?(e.rows||[]).filter(r=>+r.att>0).map(r=>esc(r.name)+(+r.att===.5?" (½)":"")).join("، "):esc(e.desc||"")}</td><td style="text-align:left">${sg>0?fmt(e.amount):""}</td><td style="text-align:left">${sg<0?fmt(e.amount):""}</td><td style="text-align:left"><b>${fmt(run)}</b></td></tr>`; }).join("");
+  const w=window.open("","_blank"); if(!w){ toast("اسمح بالنوافذ المنبثقة للطباعة"); return; }
+  w.document.write(`<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>كشف حساب ${esc(t.name)}</title><style>body{font:13px Tahoma,Arial;margin:24px;color:#111}h2{margin:0 0 4px}table{width:100%;border-collapse:collapse;margin-top:12px}th,td{border:1px solid #bbb;padding:5px 7px;vertical-align:top}th{background:#eef1f6}.s{display:flex;gap:60px;margin-top:40px}.s div{flex:1;border-top:1px solid #333;padding-top:6px;text-align:center}</style></head><body>
+   <h2>كشف حساب فريق عمالة — ${esc(t.name)}</h2><div>رئيس الفريق: <b>${esc(t.leader||"")}</b> · الموقع: ${esc(t.site||"")} · حتى ${dmy(todayISO())}</div>
+   <div>العمال: ${(t.workers||[]).map(x=>esc(x.name)+" ("+esc(x.cat||"")+" — "+fmt0(x.rate)+")").join("، ")}</div>
+   <table><thead><tr><th>التاريخ</th><th>النوع</th><th>البيان</th><th>له</th><th>عليه</th><th>الرصيد</th></tr></thead><tbody>${rows}</tbody>
+   <tfoot><tr><th colspan="3">الإجمالي</th><th style="text-align:left">${fmt(b.earned)}</th><th style="text-align:left">${fmt(r2(b.ded+b.pay))}</th><th style="text-align:left">${fmt(b.balance)}</th></tr></tfoot></table>
+   <div class="s"><div>رئيس الفريق</div><div>المحاسب</div><div>المدير</div></div><script>onload=()=>print()<\/script></body></html>`); w.document.close();
+}
+function labExport(){
+  if(!window.XLSX){ toast("مكتبة Excel لم تُحمّل بعد"); return; }
+  const wb=XLSX.utils.book_new(), T=labTeams();
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(T.map(t=>{ const b=labBal(t.id), s=labSched(t), a=labAppr(t.id); return {"الفريق":t.name,"رئيس الفريق":t.leader,"الموقع":t.site,"العميل":t.customer||"","البداية":t.start,"النهاية":t.end,"الإنجاز %":s.p,"المفترض %":s.exp,"التأخير %":s.delay,"الحالة":s.state,"يوميات":b.day,"مصروفات":b.exp,"افتتاحي":b.open,"خصومات":b.ded,"مدفوع":b.pay,"المستحق":b.balance,"المعتمد":a?a.amount:"","تاريخ الاعتماد":a?a.date:""}; })),"الفرق");
+  const rows=[]; T.forEach(t=>labEntries(t.id).forEach(e=>rows.push({"الفريق":t.name,"التاريخ":e.date,"النوع":LAB_KIND[e.kind],"البيان":e.kind==="day"?(e.rows||[]).filter(r=>+r.att>0).map(r=>r.name+"×"+r.att).join("، "):(e.desc||""),"له":LAB_SIGN[e.kind]>0?e.amount:"","عليه":LAB_SIGN[e.kind]<0?e.amount:""})));
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(rows),"الحركات");
+  saveFile(`Alharam-Labor-${todayISO()}.xlsx`, new Blob([XLSX.write(wb,{type:"array",bookType:"xlsx"})]));
 }
 
 boot();

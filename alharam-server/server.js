@@ -126,7 +126,7 @@ setInterval(() => { const h = (new Date().getUTCHours() + TZ_OFFSET_H) % 24; if 
 
 /* ---------------- http helpers ---------------- */
 const ID_RE = /^[A-Za-z0-9_\-.~:@+]{1,200}$/;
-const COLS = new Set(['recons', 'vouchers', 'bankstmts', 'lpos', 'invoices', 'customers', 'settings', 'counters', 'users', 'audit', 'meta', 'cheques', 'templates', 'config']);
+const COLS = new Set(['labor', 'recons', 'vouchers', 'bankstmts', 'lpos', 'invoices', 'customers', 'settings', 'counters', 'users', 'audit', 'meta', 'cheques', 'templates', 'config']);
 function send(res, code, obj, headers) { const b = JSON.stringify(obj); res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...(headers || {}) }); res.end(b); }
 const err = (res, code, c, message) => send(res, code, { code: c, message });
 function body(req, max) {
